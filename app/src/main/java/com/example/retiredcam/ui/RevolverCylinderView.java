@@ -1,5 +1,6 @@
 package com.example.retiredcam.ui;
 
+import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
@@ -91,6 +92,7 @@ public class RevolverCylinderView extends View {
     private final Paint hubPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint hubRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint hubSlotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint hubPinPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint notchPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path clipPath = new Path();
     private final Path notchPath = new Path();
@@ -147,6 +149,8 @@ public class RevolverCylinderView extends View {
         hubSlotPaint.setStyle(Paint.Style.STROKE);
         hubSlotPaint.setStrokeCap(Paint.Cap.ROUND);
         hubSlotPaint.setColor(0xFF090A0C);
+        hubPinPaint.setStyle(Paint.Style.FILL);
+        hubPinPaint.setColor(0xFF9AA2AC);
         notchPaint.setStyle(Paint.Style.FILL);
         notchPaint.setColor(ACCENT_COLOR);
     }
@@ -179,6 +183,9 @@ public class RevolverCylinderView extends View {
     public void advanceOneChamber() {
         cancelCallbacksForInteraction();
         angularVelocityDegPerSec = 0f;
+        // The logical chamber advances before this animation starts; always report the settled
+        // index even if the animation is interrupted and the cylinder later returns to the old slot.
+        forceNextSelectionNotification = true;
         float base = Math.round(angleDeg / RevolverPhysics.DEGREES_PER_SECTOR) * RevolverPhysics.DEGREES_PER_SECTOR;
         startSnapMotion(base + RevolverPhysics.DEGREES_PER_SECTOR, 260L, System.nanoTime(), false);
     }
@@ -328,10 +335,7 @@ public class RevolverCylinderView extends View {
         canvas.drawLine(centerX - slotHalf, centerY, centerX + slotHalf, centerY, hubSlotPaint);
         canvas.drawLine(centerX, centerY - slotHalf, centerX, centerY + slotHalf, hubSlotPaint);
         float pinRadius = hubRadius * 0.17f;
-        Paint pinPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        pinPaint.setColor(0xFF9AA2AC);
-        pinPaint.setStyle(Paint.Style.FILL);
-        canvas.drawCircle(centerX, centerY, pinRadius, pinPaint);
+        canvas.drawCircle(centerX, centerY, pinRadius, hubPinPaint);
 
         canvas.restore();
 
@@ -340,6 +344,7 @@ public class RevolverCylinderView extends View {
         canvas.drawPath(notchPath, notchPaint);
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (!isEnabled()) {
@@ -446,6 +451,10 @@ public class RevolverCylinderView extends View {
             return;
         }
         if (wasLongPress) {
+            // If the reload request was ignored (for example during capture), restore alignment.
+            if (motionMode == MODE_IDLE) {
+                startSnapToNearest(160L);
+            }
             invalidate();
             return;
         }
@@ -464,11 +473,18 @@ public class RevolverCylinderView extends View {
         if (getParent() != null) {
             getParent().requestDisallowInterceptTouchEvent(false);
         }
-        boolean wasDragging = dragging && !longPressFired;
+        boolean wasLongPress = longPressFired;
+        boolean wasDragging = dragging && !wasLongPress;
         pointerDown = false;
         dragging = false;
         longPressFired = false;
         activePointerId = MotionEvent.INVALID_POINTER_ID;
+        if (wasLongPress) {
+            if (motionMode == MODE_IDLE) {
+                startSnapToNearest(160L);
+            }
+            return;
+        }
         if (wasDragging) {
             long idleNanos = System.nanoTime() - lastMoveNanos;
             float velocity = idleNanos > 150_000_000L ? 0f : smoothedDragVelocity;

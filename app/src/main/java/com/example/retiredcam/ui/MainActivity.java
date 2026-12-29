@@ -477,8 +477,8 @@ public class MainActivity extends AppCompatActivity {
         final boolean mirror = lensFacing == CameraSelector.LENS_FACING_FRONT;
 
         isCapturing = true;
-        updateShutterEnabled();
         playShutterFeedback();
+        updateShutterEnabled();
 
         try {
             capture.takePicture(processingExecutor, new ImageCapture.OnImageCapturedCallback() {
