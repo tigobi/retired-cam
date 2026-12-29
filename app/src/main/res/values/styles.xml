@@ -24,6 +24,24 @@
         <item name="android:includeFontPadding">false</item>
     </style>
 
+    <style name="HudResolutionPill">
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:textColor">@color/fg</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">0.06</item>
+        <item name="android:background">@drawable/bg_hud_button</item>
+        <item name="android:foreground">?attr/selectableItemBackground</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:gravity">center</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:paddingStart">9dp</item>
+        <item name="android:paddingTop">5dp</item>
+        <item name="android:paddingEnd">9dp</item>
+        <item name="android:paddingBottom">5dp</item>
+    </style>
+
     <style name="GalleryActionButton">
         <item name="android:fontFamily">monospace</item>
         <item name="android:textColor">@color/fg</item>

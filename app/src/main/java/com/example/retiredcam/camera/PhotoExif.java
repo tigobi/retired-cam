@@ -5,8 +5,6 @@ import android.net.Uri;
 
 import androidx.exifinterface.media.ExifInterface;
 
-import com.example.retiredcam.logic.FilmStyle;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.text.ParseException;
@@ -15,10 +13,9 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * Reads the Retired Camera EXIF identity/style tags and capture date from MediaStore JPEGs.
+ * Reads the Retired Camera EXIF identity/style tag and capture date from MediaStore JPEGs.
  */
 public final class PhotoExif {
-    public static final String UNKNOWN_STYLE = "UNKNOWN";
     private static final String EXIF_DATE_PATTERN = "yyyy:MM:dd HH:mm:ss";
 
     private PhotoExif() {
@@ -51,35 +48,30 @@ public final class PhotoExif {
         } catch (IOException | RuntimeException ignored) {
             // Missing or malformed EXIF should never prevent viewing/deleting the frame.
         }
-        return new Metadata(styleLabelForTag(rawComment), dateMillis);
+        return new Metadata(normalizeStyleTag(rawComment), dateMillis);
     }
 
-    public static String styleLabelForTag(String rawTag) {
+    /**
+     * Removes EXIF padding/NUL bytes while preserving the stored style enum name or custom tag.
+     */
+    public static String normalizeStyleTag(String rawTag) {
         if (rawTag == null) {
-            return UNKNOWN_STYLE;
+            return "";
         }
-        String cleaned = rawTag.replace("\u0000", "").trim();
-        if (cleaned.isEmpty()) {
-            return UNKNOWN_STYLE;
-        }
-        try {
-            return FilmStyle.valueOf(cleaned).getDisplayLabel();
-        } catch (IllegalArgumentException ignored) {
-            return cleaned.toUpperCase(Locale.US);
-        }
+        return rawTag.replace("\u0000", "").trim();
     }
 
     public static final class Metadata {
-        private final String styleLabel;
+        private final String styleTag;
         private final long dateMillis;
 
-        public Metadata(String styleLabel, long dateMillis) {
-            this.styleLabel = styleLabel;
+        public Metadata(String styleTag, long dateMillis) {
+            this.styleTag = styleTag;
             this.dateMillis = dateMillis;
         }
 
-        public String getStyleLabel() {
-            return styleLabel;
+        public String getStyleTag() {
+            return styleTag;
         }
 
         public long getDateMillis() {

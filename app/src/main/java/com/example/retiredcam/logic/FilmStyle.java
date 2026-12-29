@@ -1,30 +1,25 @@
 package com.example.retiredcam.logic;
 
 /**
- * The six chambers of the Retired Camera revolver.
+ * The six chambers of the Retired Camera revolver. Localized display names live in Android string
+ * resources; the short dial labels stay compact and universal so they fit inside cartridge rims.
  */
 public enum FilmStyle {
-    CCD_2005("CCD 2005", "'05"),
-    WARM_FILM("WARM GOLD", "GOLD"),
-    COLD_NIGHT("CINE NIGHT", "CINE"),
-    HARD_BW("HARD B&W", "B&W"),
-    LOMO_CROSS("LOMO CROSS", "LOMO"),
-    DOUBLE_EXPOSURE("DEFECT: DOUBLE EXP", "2\u00D7");
+    CCD_2005("'05"),
+    WARM_FILM("GOLD"),
+    COLD_NIGHT("CINE"),
+    HARD_BW("B&W"),
+    LOMO_CROSS("LOMO"),
+    DOUBLE_EXPOSURE("2\u00D7");
 
-    private final String displayLabel;
     private final String dialLabel;
 
-    FilmStyle(String displayLabel, String dialLabel) {
-        this.displayLabel = displayLabel;
+    FilmStyle(String dialLabel) {
         this.dialLabel = dialLabel;
     }
 
-    public String getDisplayLabel() {
-        return displayLabel;
-    }
-
     /**
-     * Short uppercase label engraved inside a LIVE-mode cylinder chamber.
+     * Short uppercase label drawn inside a LIVE-mode cylinder chamber.
      */
     public String getDialLabel() {
         return dialLabel;

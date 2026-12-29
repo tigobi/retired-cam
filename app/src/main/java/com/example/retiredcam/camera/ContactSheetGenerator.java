@@ -10,7 +10,10 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.net.Uri;
 
+import com.example.retiredcam.R;
 import com.example.retiredcam.logic.ContactSheetLayout;
+import com.example.retiredcam.logic.ResolutionPreset;
+import com.example.retiredcam.ui.StyleResources;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -26,7 +29,6 @@ import java.util.Objects;
  * orange frame numbers and EXIF style labels, then saves it to the Retired Camera album.
  */
 public final class ContactSheetGenerator {
-    private static final String HEADER = "RETIRED CAM // 480P CONTACT SHEET";
     private static final int SOURCE_MAX_PX = 1200;
     private static final int COLOR_SHEET_BG = 0xFF0C0C0C;
     private static final int COLOR_FILM_RAIL = 0xFF151515;
@@ -42,15 +44,20 @@ public final class ContactSheetGenerator {
         Objects.requireNonNull(photos, "photos");
         final List<GalleryPhoto> chosen = new ArrayList<>(photos);
         final ContactSheetLayout layout = new ContactSheetLayout(chosen.size());
+        final Context localizedContext = context;
         final Context appContext = context.getApplicationContext();
         final ContentResolver resolver = appContext.getContentResolver();
+        ResolutionPreset preset = ResolutionPreset.fromStoredName(
+                context.getSharedPreferences(ResolutionPreset.PREFS_NAME, Context.MODE_PRIVATE)
+                        .getString(ResolutionPreset.PREF_KEY, null));
+        String header = context.getString(R.string.contact_sheet_header_format, preset.getLabel());
 
         Bitmap sheet = null;
         try {
             sheet = Bitmap.createBitmap(
                     layout.getSheetWidth(), layout.getSheetHeight(), Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(sheet);
-            drawContactSheet(canvas, layout, chosen, resolver);
+            drawContactSheet(canvas, layout, chosen, resolver, localizedContext, header);
             return MediaStoreSaver.saveTagged(
                     appContext, sheet, MediaStoreSaver.CONTACT_SHEET_STYLE_TAG);
         } finally {
@@ -61,11 +68,12 @@ public final class ContactSheetGenerator {
     }
 
     private static void drawContactSheet(Canvas canvas, ContactSheetLayout layout,
-                                         List<GalleryPhoto> photos, ContentResolver resolver) {
+                                         List<GalleryPhoto> photos, ContentResolver resolver,
+                                         Context context, String header) {
         canvas.drawColor(COLOR_SHEET_BG);
         drawFilmRailsAndPerforations(canvas, layout);
-        drawHeader(canvas, layout);
-        drawFrames(canvas, layout, photos, resolver);
+        drawHeader(canvas, layout, header);
+        drawFrames(canvas, layout, photos, resolver, context);
     }
 
     private static void drawFilmRailsAndPerforations(Canvas canvas, ContactSheetLayout layout) {
@@ -95,12 +103,12 @@ public final class ContactSheetGenerator {
         }
     }
 
-    private static void drawHeader(Canvas canvas, ContactSheetLayout layout) {
+    private static void drawHeader(Canvas canvas, ContactSheetLayout layout, String header) {
         Paint headerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         headerPaint.setColor(COLOR_PAPER);
         headerPaint.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
         headerPaint.setTextSize(42f);
-        canvas.drawText(HEADER, layout.getHeaderLeft(), layout.getHeaderBaselineY(), headerPaint);
+        canvas.drawText(header, layout.getHeaderLeft(), layout.getHeaderBaselineY(), headerPaint);
 
         Paint datePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         datePaint.setColor(COLOR_LABEL);
@@ -118,7 +126,8 @@ public final class ContactSheetGenerator {
     }
 
     private static void drawFrames(Canvas canvas, ContactSheetLayout layout,
-                                   List<GalleryPhoto> photos, ContentResolver resolver) {
+                                   List<GalleryPhoto> photos, ContentResolver resolver,
+                                   Context context) {
         Paint imagePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
         Paint windowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         windowPaint.setColor(0xFF070707);
@@ -167,7 +176,8 @@ public final class ContactSheetGenerator {
 
             canvas.drawRect(targetRect, borderPaint);
             canvas.drawText(slot.getFrameLabel(), slot.getNumberX(), slot.getNumberBaselineY(), numberPaint);
-            String styleLabel = PhotoExif.read(resolver, photo.getUri(), photo.getDateMillis()).getStyleLabel();
+            String styleTag = PhotoExif.read(resolver, photo.getUri(), photo.getDateMillis()).getStyleTag();
+            String styleLabel = StyleResources.labelForTag(context, styleTag);
             canvas.drawText(styleLabel, slot.getStyleX(), slot.getStyleBaselineY(), stylePaint);
         }
     }
