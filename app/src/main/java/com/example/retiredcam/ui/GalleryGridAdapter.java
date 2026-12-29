@@ -1,5 +1,6 @@
 package com.example.retiredcam.ui;
 
+import android.annotation.SuppressLint;
 import android.content.ContentResolver;
 import android.graphics.Bitmap;
 import android.net.Uri;
@@ -53,7 +54,10 @@ final class GalleryGridAdapter extends RecyclerView.Adapter<GalleryGridAdapter.P
         this.clickListener = clickListener;
     }
 
+    @SuppressLint("NotifyDataSetChanged")
     void submitPhotos(List<GalleryPhoto> updated) {
+        // The album is replaced/reordered as a whole after MediaStore refreshes, insertions and
+        // deletions, so a full invalidation is intentional here.
         photos.clear();
         photos.addAll(updated);
         notifyDataSetChanged();
@@ -67,7 +71,9 @@ final class GalleryGridAdapter extends RecyclerView.Adapter<GalleryGridAdapter.P
         selectedPositions.addAll(selected);
 
         if (modeChanged) {
-            notifyDataSetChanged();
+            if (!photos.isEmpty()) {
+                notifyItemRangeChanged(0, photos.size(), PAYLOAD_SELECTION);
+            }
             return;
         }
         Set<Integer> affected = new HashSet<>(previous);

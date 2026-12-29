@@ -26,6 +26,7 @@ public final class MediaStoreSaver {
     public static final String ALBUM_PATH = Environment.DIRECTORY_PICTURES + "/RetiredCamera";
     public static final String EXIF_MAKE = "RETIRED";
     public static final String EXIF_MODEL = "CAM-480";
+    public static final String CONTACT_SHEET_STYLE_TAG = "CONTACT_SHEET";
     private static final String EXIF_DATE_PATTERN = "yyyy:MM:dd HH:mm:ss";
 
     private MediaStoreSaver() {
