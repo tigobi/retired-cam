@@ -83,6 +83,8 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -172,6 +174,7 @@ public class MainActivity extends AppCompatActivity {
     private float exposureStep;
     private int exposureIndex;
     private int zoomStepIndex;
+    private int zoomRequestGeneration;
     private float currentZoomRatio = 1.0f;
     private boolean isCapturing;
     private boolean permissionRequestedThisSession;
@@ -796,6 +799,7 @@ public class MainActivity extends AppCompatActivity {
         exposureStep = 0f;
         exposureIndex = 0;
         zoomStepIndex = 0;
+        zoomRequestGeneration++;
         currentZoomRatio = 1.0f;
     }
 
@@ -922,36 +926,79 @@ public class MainActivity extends AppCompatActivity {
         updateExposureUi();
     }
 
-    private void cycleZoom() {
-        if (cameraControl == null) {
-            Toast.makeText(this, R.string.zoom_unavailable, Toast.LENGTH_SHORT).show();
+    private ZoomState currentZoomState() {
+        if (zoomState != null) {
+            return zoomState;
+        }
+        return zoomStateLiveData == null ? null : zoomStateLiveData.getValue();
+    }
+
+    private static boolean isZoomSupported(ZoomState state) {
+        return state != null && state.getMaxZoomRatio() > state.getMinZoomRatio() + 0.01f;
+    }
+
+    private boolean isStaleZoomRequest(CameraControl control, int requestId) {
+        return isDestroyed() || cameraControl != control || requestId != zoomRequestGeneration;
+    }
+
+    private void onZoomRequestFailed(
+            CameraControl control, int requestId, float requestedRatio, float previousRatio,
+            Exception error) {
+        if (isStaleZoomRequest(control, requestId)) {
             return;
         }
-        ZoomState state = zoomState;
-        if (state == null && zoomStateLiveData != null) {
-            state = zoomStateLiveData.getValue();
-        }
-        if (state == null) {
+        ZoomState state = currentZoomState();
+        float reportedRatio = state == null ? previousRatio : state.getZoomRatio();
+        // CameraX updates ZoomState optimistically, so a failed future can leave it at the
+        // requested target. In that case restore the actual ratio held before the request.
+        currentZoomRatio = Math.abs(reportedRatio - requestedRatio) < 0.001f
+                ? previousRatio
+                : reportedRatio;
+        updateZoomUi();
+        Log.w(TAG, "Unable to set zoom ratio", error);
+        Toast.makeText(this, R.string.zoom_unavailable, Toast.LENGTH_SHORT).show();
+    }
+
+    private void cycleZoom() {
+        final CameraControl control = cameraControl;
+        final ZoomState state = currentZoomState();
+        if (control == null || !isZoomSupported(state)) {
             Toast.makeText(this, R.string.zoom_unavailable, Toast.LENGTH_SHORT).show();
             return;
         }
         zoomStepIndex = (zoomStepIndex + 1) % ZOOM_RATIOS.length;
         float nominal = ZOOM_RATIOS[zoomStepIndex];
-        float target = Math.max(state.getMinZoomRatio(), Math.min(state.getMaxZoomRatio(), nominal));
-        if (Math.abs(target - state.getZoomRatio()) < 0.001f) {
-            currentZoomRatio = state.getZoomRatio();
+        final float previousRatio = state.getZoomRatio();
+        final float target = Math.max(state.getMinZoomRatio(), Math.min(state.getMaxZoomRatio(), nominal));
+        if (Math.abs(target - previousRatio) < 0.001f) {
+            currentZoomRatio = previousRatio;
             updateZoomUi();
             return;
         }
+        final int requestId = ++zoomRequestGeneration;
         try {
-            cameraControl.setZoomRatio(target);
+            ListenableFuture<Void> zoomFuture = control.setZoomRatio(target);
             currentZoomRatio = target;
-            soundHelper.playLensWhir();
+            updateZoomUi();
+            zoomFuture.addListener(() -> {
+                try {
+                    zoomFuture.get();
+                    if (isStaleZoomRequest(control, requestId)) {
+                        return;
+                    }
+                    currentZoomRatio = target;
+                    updateZoomUi();
+                    soundHelper.playLensWhir();
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                    onZoomRequestFailed(control, requestId, target, previousRatio, error);
+                } catch (ExecutionException | CancellationException error) {
+                    onZoomRequestFailed(control, requestId, target, previousRatio, error);
+                }
+            }, ContextCompat.getMainExecutor(this));
         } catch (RuntimeException error) {
-            Log.w(TAG, "Unable to set zoom ratio", error);
-            Toast.makeText(this, R.string.zoom_unavailable, Toast.LENGTH_SHORT).show();
+            onZoomRequestFailed(control, requestId, target, previousRatio, error);
         }
-        updateZoomUi();
     }
 
     private void updateFrameHud() {
@@ -978,8 +1025,9 @@ public class MainActivity extends AppCompatActivity {
 
     private void updateZoomUi() {
         hudZoom.setText(getString(R.string.hud_zoom_format, currentZoomRatio));
-        boolean available = cameraControl != null;
-        zoomButton.setEnabled(available);
+        boolean available = cameraControl != null && isZoomSupported(currentZoomState());
+        // Keep the control clickable so an unsupported lens can explain itself with a toast.
+        zoomButton.setEnabled(true);
         zoomButton.setAlpha(available ? 1f : 0.35f);
     }
 
@@ -1519,6 +1567,7 @@ public class MainActivity extends AppCompatActivity {
         zoomState = null;
         activeCamera = null;
         cameraControl = null;
+        zoomRequestGeneration++;
         if (cameraProvider != null) {
             try {
                 cameraProvider.unbindAll();

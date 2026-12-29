@@ -167,8 +167,8 @@
             android:foreground="?attr/selectableItemBackground"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp">
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp">
 
             <View
                 android:id="@+id/liveIndicatorDot"
@@ -181,10 +181,10 @@
                 android:id="@+id/blindModeLabel"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="5dp"
+                android:layout_marginStart="4dp"
                 android:fontFamily="monospace"
                 android:includeFontPadding="false"
-                android:letterSpacing="0.03"
+                android:letterSpacing="0.02"
                 android:text="@string/mode_blind"
                 android:textColor="@color/mode_inactive"
                 android:textSize="11sp"
@@ -193,8 +193,8 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="5dp"
-                android:layout_marginEnd="5dp"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp"
                 android:fontFamily="monospace"
                 android:includeFontPadding="false"
                 android:text="@string/mode_divider"
@@ -207,7 +207,7 @@
                 android:layout_height="wrap_content"
                 android:fontFamily="monospace"
                 android:includeFontPadding="false"
-                android:letterSpacing="0.03"
+                android:letterSpacing="0.02"
                 android:text="@string/mode_live"
                 android:textColor="@color/accent"
                 android:textSize="11sp"
@@ -226,7 +226,7 @@
                 android:layout_height="wrap_content"
                 android:fontFamily="monospace"
                 android:includeFontPadding="false"
-                android:letterSpacing="0.07"
+                android:letterSpacing="0.05"
                 android:text="@string/fire_prompt"
                 android:textColor="@color/hud_fg"
                 android:textSize="11sp"
@@ -235,7 +235,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
+                android:layout_marginStart="3dp"
                 android:fontFamily="monospace"
                 android:includeFontPadding="false"
                 android:text="@string/fire_arrow"
@@ -257,8 +257,8 @@
             android:foreground="?attr/selectableItemBackground"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp">
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp">
 
             <ImageView
                 android:layout_width="15dp"
@@ -270,10 +270,10 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
+                android:layout_marginStart="3dp"
                 android:fontFamily="monospace"
                 android:includeFontPadding="false"
-                android:letterSpacing="0.04"
+                android:letterSpacing="0.02"
                 android:text="@string/reload_label"
                 android:textColor="@color/fg"
                 android:textSize="11sp"
