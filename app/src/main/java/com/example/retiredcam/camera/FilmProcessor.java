@@ -1,7 +1,6 @@
 package com.example.retiredcam.camera;
 
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
@@ -18,8 +17,6 @@ import com.example.retiredcam.logic.FilmStyle;
 import com.example.retiredcam.logic.ResolutionPreset;
 
 import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -29,23 +26,40 @@ import java.util.Random;
 /**
  * Normalizes camera frames to the selected 4:3/3:4 resolution (480P, 720P or 1080P) and applies
  * one of six film looks. All pixel effects are local Canvas/Java so no external imaging library is needed.
+ * Raw exposures used by double exposure live only in memory for the current session.
  */
 public final class FilmProcessor {
-    public static final String CACHE_FILE_NAME = "last_raw_frame.jpg";
+    public static final String LEGACY_CACHE_FILE_NAME = "last_raw_frame.jpg";
     public static final int OUTPUT_JPEG_QUALITY = 84;
-    private static final int CACHE_JPEG_QUALITY = 95;
+    private static final String LEGACY_CACHE_TEMP_FILE_NAME = LEGACY_CACHE_FILE_NAME + ".tmp";
     private static final String TAG = "FilmProcessor";
+    private static final float DOUBLE_EXPOSURE_BLEND_ALPHA = 0.82f;
 
-    private final File cacheDir;
     private final Random random;
 
-    public FilmProcessor(File cacheDir) {
-        this(cacheDir, new Random());
+    public FilmProcessor() {
+        this(new Random());
     }
 
-    FilmProcessor(File cacheDir, Random random) {
-        this.cacheDir = Objects.requireNonNull(cacheDir, "cacheDir");
+    FilmProcessor(Random random) {
         this.random = Objects.requireNonNull(random, "random");
+    }
+
+    /**
+     * Removes the pre-v2.6 raw-frame disk cache so old sessions can never bleed into a new one.
+     */
+    public static void deleteLegacyCache(File cacheDir) {
+        if (cacheDir == null) {
+            return;
+        }
+        deleteLegacyFile(new File(cacheDir, LEGACY_CACHE_FILE_NAME));
+        deleteLegacyFile(new File(cacheDir, LEGACY_CACHE_TEMP_FILE_NAME));
+    }
+
+    private static void deleteLegacyFile(File file) {
+        if (file.exists() && !file.delete() && file.exists()) {
+            Log.w(TAG, "Unable to delete legacy raw cache file: " + file.getName());
+        }
     }
 
     /**
@@ -56,44 +70,73 @@ public final class FilmProcessor {
     }
 
     /**
-     * Runs the complete pre-save pipeline: orientation, front-camera mirroring, 3:4/4:3 center crop,
-     * scaling to the selected preset, selected effect, and raw-frame cache update. The source
-     * bitmap remains owned by the caller; the returned bitmap is a new mutable bitmap.
+     * Runs the single-frame pipeline: orientation, front-camera mirroring, 3:4/4:3 center crop,
+     * scaling to the selected preset and the selected effect. The source bitmap remains owned by
+     * the caller; the returned bitmap is a new mutable bitmap. DOUBLE_EXPOSURE shots use
+     * {@link #processDoubleExposure(Bitmap, Bitmap, boolean)} with two in-memory raw exposures.
      */
     public Bitmap process(Bitmap source, int rotationDegrees, boolean mirrorHorizontally,
                           FilmStyle style, ResolutionPreset preset) {
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(style, "style");
         Objects.requireNonNull(preset, "preset");
-        if (source.isRecycled()) {
-            throw new IllegalArgumentException("Cannot process a recycled bitmap");
-        }
-
         Bitmap raw = null;
-        Bitmap previous = null;
         Bitmap result = null;
         boolean successful = false;
         try {
-            raw = normalize(source, rotationDegrees, mirrorHorizontally, preset);
+            raw = normalizeRaw(source, rotationDegrees, mirrorHorizontally, preset);
             if (style == FilmStyle.DOUBLE_EXPOSURE) {
-                // The old frame must be read before this shot overwrites the cache.
-                previous = loadPreviousRaw(raw.getWidth(), raw.getHeight());
+                // Single-source fallback never reads another frame; it still uses two fresh passes
+                // of the same in-memory raw data so no previous session can leak into the result.
+                result = renderDoubleExposure(raw, raw, false);
+            } else {
+                result = applyStyle(raw, style);
             }
-            result = applyStyle(raw, style, previous);
-            writeRawCache(raw);
             successful = true;
             return result;
         } finally {
             if (!successful && result != null && !result.isRecycled()) {
                 result.recycle();
             }
-            if (previous != null && !previous.isRecycled()) {
-                previous.recycle();
-            }
             if (raw != null && !raw.isRecycled()) {
                 raw.recycle();
             }
         }
+    }
+
+    /**
+     * Normalizes one captured frame into an in-memory raw exposure at the active output preset.
+     * The returned ARGB_8888 bitmap is owned by the caller.
+     */
+    public Bitmap normalizeRaw(Bitmap source, int rotationDegrees, boolean mirrorHorizontally,
+                               ResolutionPreset preset) {
+        Objects.requireNonNull(source, "source");
+        Objects.requireNonNull(preset, "preset");
+        if (source.isRecycled()) {
+            throw new IllegalArgumentException("Cannot normalize a recycled bitmap");
+        }
+        return normalize(source, rotationDegrees, mirrorHorizontally, preset);
+    }
+
+    /**
+     * Blends two freshly captured, already-normalized exposures with a clean SCREEN/alpha composite
+     * and a subtle warm edge light leak. The inputs stay owned by the caller.
+     *
+     * @param naturalShift when true (BLIND rapid burst) the second exposure gets a slight handheld
+     *                     shift, scale and roll; when false (LIVE composed pair) the two exposures
+     *                     are registered for a clean double image.
+     */
+    public Bitmap processDoubleExposure(Bitmap firstRaw, Bitmap secondRaw, boolean naturalShift) {
+        Objects.requireNonNull(firstRaw, "firstRaw");
+        Objects.requireNonNull(secondRaw, "secondRaw");
+        if (firstRaw.isRecycled() || secondRaw.isRecycled()) {
+            throw new IllegalArgumentException("Cannot blend recycled exposures");
+        }
+        if (firstRaw.getWidth() != secondRaw.getWidth()
+                || firstRaw.getHeight() != secondRaw.getHeight()) {
+            throw new IllegalArgumentException("Exposures must share output dimensions");
+        }
+        return renderDoubleExposure(firstRaw, secondRaw, naturalShift);
     }
 
     private Bitmap normalize(Bitmap source, int rotationDegrees, boolean mirrorHorizontally,
@@ -141,7 +184,7 @@ public final class FilmProcessor {
         }
     }
 
-    private Bitmap applyStyle(Bitmap raw, FilmStyle style, Bitmap previous) {
+    private Bitmap applyStyle(Bitmap raw, FilmStyle style) {
         switch (style) {
             case CCD_2005:
                 return renderCcd2005(raw);
@@ -154,7 +197,7 @@ public final class FilmProcessor {
             case LOMO_CROSS:
                 return renderLomoCross(raw);
             case DOUBLE_EXPOSURE:
-                return renderDoubleExposure(raw, previous);
+                return renderDoubleExposure(raw, raw, false);
             default:
                 throw new IllegalArgumentException("Unsupported style: " + style);
         }
@@ -350,61 +393,47 @@ public final class FilmProcessor {
         return bitmapFromPixels(dst, width, height);
     }
 
-    private Bitmap renderDoubleExposure(Bitmap raw, Bitmap previous) {
-        int width = raw.getWidth();
-        int height = raw.getHeight();
-        Bitmap output = raw.copy(Bitmap.Config.ARGB_8888, true);
+    private Bitmap renderDoubleExposure(Bitmap firstRaw, Bitmap secondRaw, boolean naturalShift) {
+        int width = firstRaw.getWidth();
+        int height = firstRaw.getHeight();
+        Bitmap output = firstRaw.copy(Bitmap.Config.ARGB_8888, true);
         if (output == null) {
             throw new IllegalStateException("Unable to allocate double-exposure output");
         }
-        Bitmap layer = null;
         try {
-            layer = renderGhostLayer(raw, previous);
             Canvas canvas = new Canvas(output);
             Paint screen = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
-            screen.setAlpha(225);
+            screen.setAlpha(Math.round(DOUBLE_EXPOSURE_BLEND_ALPHA * 255f));
             screen.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SCREEN));
-            canvas.drawBitmap(layer, 0f, 0f, screen);
+            if (naturalShift) {
+                // Small handheld drift between the two burst frames: mild X/Y offset, roll and
+                // slight overscan so no exposed edge enters the final frame.
+                float offsetX = signedFraction(0.018f, 0.045f) * width;
+                float offsetY = signedFraction(0.016f, 0.040f) * height;
+                float angle = signedFraction(0.8f, 2.0f);
+                float scale = 1.055f + random.nextFloat() * 0.025f;
+                Matrix matrix = new Matrix();
+                matrix.postTranslate(-width * 0.5f, -height * 0.5f);
+                matrix.postScale(scale, scale);
+                matrix.postRotate(angle);
+                matrix.postTranslate(width * 0.5f + offsetX, height * 0.5f + offsetY);
+                canvas.drawBitmap(secondRaw, matrix, screen);
+            } else {
+                // LIVE pair is already framed as one composition: clean registered SCREEN blend.
+                canvas.drawBitmap(secondRaw, 0f, 0f, screen);
+            }
 
             drawLightLeak(canvas, width, height);
             return output;
         } catch (RuntimeException error) {
             output.recycle();
             throw error;
-        } finally {
-            if (layer != null && !layer.isRecycled()) {
-                layer.recycle();
-            }
         }
-    }
-
-    private Bitmap renderGhostLayer(Bitmap raw, Bitmap previous) {
-        int width = raw.getWidth();
-        int height = raw.getHeight();
-        boolean fallback = previous == null;
-        Bitmap second = fallback ? raw : previous;
-
-        // Independent 5-12% X/Y displacement and a 1-3 degree roll.
-        float offsetX = signedFraction(0.05f, 0.12f) * width;
-        float offsetY = signedFraction(0.05f, 0.12f) * height;
-        float angle = signedFraction(1f, 3f);
-        float scale = fallback ? 1.05f + random.nextFloat() * 0.04f : 1f;
-
-        Bitmap layer = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(layer);
-        Matrix matrix = new Matrix();
-        matrix.postTranslate(-width * 0.5f, -height * 0.5f);
-        matrix.postScale(scale, scale);
-        matrix.postRotate(angle);
-        matrix.postTranslate(width * 0.5f + offsetX, height * 0.5f + offsetY);
-        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
-        canvas.drawBitmap(second, matrix, paint);
-        return layer;
     }
 
     private void drawLightLeak(Canvas canvas, int width, int height) {
         int side = random.nextInt(4);
-        float span = 0.34f + random.nextFloat() * 0.15f;
+        float span = 0.28f + random.nextFloat() * 0.13f;
         float x0;
         float y0;
         float x1;
@@ -438,7 +467,7 @@ public final class FilmProcessor {
 
         LinearGradient gradient = new LinearGradient(
                 x0, y0, x1, y1,
-                new int[]{0xCCFF4A1F, 0x66FF7A1F, 0x00FF4A1F},
+                new int[]{0x99FF6A2E, 0x40FFAE58, 0x00FF8A3D},
                 new float[]{0f, 0.42f, 1f},
                 Shader.TileMode.CLAMP);
         Paint leak = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -463,72 +492,6 @@ public final class FilmProcessor {
         Paint.FontMetrics metrics = paint.getFontMetrics();
         float baseline = output.getHeight() - paddingY - metrics.descent;
         canvas.drawText(date, output.getWidth() - paddingX, baseline, paint);
-    }
-
-    private Bitmap loadPreviousRaw(int targetWidth, int targetHeight) {
-        File file = new File(cacheDir, CACHE_FILE_NAME);
-        if (!file.isFile() || file.length() == 0L) {
-            return null;
-        }
-        BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inPreferredConfig = Bitmap.Config.ARGB_8888;
-        Bitmap decoded;
-        try {
-            decoded = BitmapFactory.decodeFile(file.getAbsolutePath(), options);
-        } catch (RuntimeException error) {
-            Log.w(TAG, "Unable to decode cached raw frame", error);
-            return null;
-        }
-        if (decoded == null) {
-            return null;
-        }
-        if (decoded.getWidth() == targetWidth && decoded.getHeight() == targetHeight) {
-            return decoded;
-        }
-        Bitmap scaled = Bitmap.createScaledBitmap(decoded, targetWidth, targetHeight, true);
-        if (scaled != decoded) {
-            decoded.recycle();
-        }
-        return scaled;
-    }
-
-    private void writeRawCache(Bitmap raw) {
-        boolean created = cacheDir.isDirectory() || cacheDir.mkdirs();
-        if (!created) {
-            Log.w(TAG, "Unable to create cache directory: " + cacheDir);
-            return;
-        }
-        File target = new File(cacheDir, CACHE_FILE_NAME);
-        File temp = new File(cacheDir, CACHE_FILE_NAME + ".tmp");
-        try {
-            if (temp.exists() && !temp.delete()) {
-                Log.w(TAG, "Unable to remove stale cache temp file");
-            }
-            try (FileOutputStream out = new FileOutputStream(temp)) {
-                if (!raw.compress(Bitmap.CompressFormat.JPEG, CACHE_JPEG_QUALITY, out)) {
-                    throw new IOException("Bitmap.compress returned false");
-                }
-                out.flush();
-            }
-            if (target.exists() && !target.delete()) {
-                // A failed delete is handled by the fallback copy below.
-                Log.w(TAG, "Unable to replace old cache file atomically");
-            }
-            if (!temp.renameTo(target)) {
-                try (FileOutputStream out = new FileOutputStream(target)) {
-                    if (!raw.compress(Bitmap.CompressFormat.JPEG, CACHE_JPEG_QUALITY, out)) {
-                        throw new IOException("Fallback cache compress returned false");
-                    }
-                    out.flush();
-                }
-            }
-        } catch (IOException | RuntimeException error) {
-            Log.w(TAG, "Unable to persist raw frame cache", error);
-        } finally {
-            if (temp.exists() && !temp.delete()) {
-                Log.w(TAG, "Unable to clean cache temp file");
-            }
-        }
     }
 
     private static int[] pixels(Bitmap bitmap) {

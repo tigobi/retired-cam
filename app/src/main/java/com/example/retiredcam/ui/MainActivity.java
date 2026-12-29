@@ -1,6 +1,8 @@
 package com.example.retiredcam.ui;
 
 import android.Manifest;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
@@ -32,6 +34,7 @@ import android.view.Surface;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.animation.AccelerateDecelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
@@ -74,11 +77,11 @@ import com.example.retiredcam.camera.FilmProcessor;
 import com.example.retiredcam.camera.MediaStoreSaver;
 import com.example.retiredcam.camera.RollStore;
 import com.example.retiredcam.logic.ChamberManager;
+import com.example.retiredcam.logic.DoubleExposureState;
 import com.example.retiredcam.logic.FilmStyle;
 import com.example.retiredcam.logic.ResolutionPreset;
 import com.google.common.util.concurrent.ListenableFuture;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.List;
@@ -99,6 +102,9 @@ public class MainActivity extends AppCompatActivity {
     private static final int FLASH_AUTO = 2;
     private static final long BADGE_VISIBLE_MS = 1500L;
     private static final long BADGE_FADE_OUT_MS = 180L;
+    private static final long BLIND_DOUBLE_BURST_DELAY_MS = 380L;
+    private static final float DOUBLE_GHOST_ALPHA = 0.42f;
+    private static final float SECOND_BURST_FLASH_ALPHA = 0.58f;
     private static final float[] ZOOM_RATIOS = {1.0f, 1.5f, 2.0f};
     private static final String STATE_PREFS = ResolutionPreset.PREFS_NAME;
     private static final String KEY_FRAME_COUNTER = "frame_counter";
@@ -125,6 +131,7 @@ public class MainActivity extends AppCompatActivity {
     private TextView hudFrameCounter;
     private TextView hudExposure;
     private TextView hudZoom;
+    private TextView firePromptText;
     private TextView evMinusButton;
     private TextView evPlusButton;
     private TextView zoomButton;
@@ -143,9 +150,13 @@ public class MainActivity extends AppCompatActivity {
 
     private final Paint previewFilterPaint = new Paint();
     private final ColorFilter[] previewFilters = new ColorFilter[FilmStyle.values().length];
+    private final DoubleExposureState doubleExposureState = new DoubleExposureState();
     private boolean liveMode = true;
-    private Bitmap ghostBitmap;
-    private int ghostLoadGeneration;
+    private Bitmap pendingDoubleExposure;
+    private Bitmap burstIntermediateRaw;
+    private Runnable burstSecondShotRunnable;
+    private ObjectAnimator firePromptPulseAnimator;
+    private volatile int liveDoubleSessionToken;
 
     private SharedPreferences statePrefs;
     private RollStore rollStore;
@@ -218,7 +229,9 @@ public class MainActivity extends AppCompatActivity {
         updateZoomUi();
         updateModeUi();
         soundHelper = new SoundHelper();
-        filmProcessor = new FilmProcessor(getCacheDir());
+        // v2.6 double exposure is session-only; remove any orphaned legacy disk cache first.
+        FilmProcessor.deleteLegacyCache(getCacheDir());
+        filmProcessor = new FilmProcessor();
         processingExecutor = Executors.newSingleThreadExecutor();
         updateLivePreview();
 
@@ -315,12 +328,14 @@ public class MainActivity extends AppCompatActivity {
         hudFrameCounter = findViewById(R.id.hudFrameCounter);
         hudExposure = findViewById(R.id.hudExposure);
         hudZoom = findViewById(R.id.hudZoom);
+        firePromptText = findViewById(R.id.firePromptText);
         evMinusButton = findViewById(R.id.evMinusButton);
         evPlusButton = findViewById(R.id.evPlusButton);
         zoomButton = findViewById(R.id.zoomButton);
         modeToggleButton = findViewById(R.id.modeToggleButton);
         developButton = findViewById(R.id.developButton);
         rollCounterBadge = findViewById(R.id.rollCounterBadge);
+        findViewById(R.id.thumbnailContainer).setClipToOutline(true);
         focusReticleView = findViewById(R.id.focusReticleView);
         revolverView = findViewById(R.id.revolverView);
     }
@@ -367,6 +382,7 @@ public class MainActivity extends AppCompatActivity {
 
             @Override
             public void onChamberSelected(int chamberIndex) {
+                cancelPendingDoubleExposure();
                 chamberManager.setChamber(chamberIndex);
                 updateLivePreview();
             }
@@ -379,6 +395,12 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onShutterPressed() {
                 MainActivity.this.onShutterPressed();
+            }
+
+            @Override
+            public void onCylinderInteractionStarted() {
+                // Immediate cancellation on the first drag/tap toward another chamber.
+                cancelPendingDoubleExposure();
             }
         });
     }
@@ -406,6 +428,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void toggleLiveMode() {
+        cancelPendingDoubleExposure();
         liveMode = revolverView.toggleLiveMode();
         updateLiveModeUi();
         updateLivePreview();
@@ -427,6 +450,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void cycleResolutionPreset() {
+        cancelPendingDoubleExposure();
         resolutionPreset = resolutionPreset.next();
         statePrefs.edit().putString(ResolutionPreset.PREF_KEY, resolutionPreset.name()).apply();
         updateResolutionUi();
@@ -514,18 +538,13 @@ public class MainActivity extends AppCompatActivity {
             previewFilterPaint.setColorFilter(null);
             previewView.setLayerType(View.LAYER_TYPE_NONE, null);
             previewVignette.setVisibility(View.GONE);
-            hideGhostPreview();
             return;
         }
         previewFilterPaint.setColorFilter(previewFilterFor(style));
         previewView.setLayerType(View.LAYER_TYPE_HARDWARE, previewFilterPaint);
         previewVignette.setVisibility(View.VISIBLE);
         previewVignette.setAlpha(vignetteAlphaFor(style));
-        if (style == FilmStyle.DOUBLE_EXPOSURE) {
-            loadGhostPreview();
-        } else {
-            hideGhostPreview();
-        }
+        // The double-exposure ghost is driven only by the in-memory pending exposure bitmap.
     }
 
     private ColorFilter previewFilterFor(FilmStyle style) {
@@ -613,49 +632,74 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void hideGhostPreview() {
-        ghostLoadGeneration++;
-        if (doubleExposureGhost != null) {
-            doubleExposureGhost.setVisibility(View.GONE);
-        }
-    }
-
-    private void refreshGhostAfterCaptureIfNeeded() {
-        if (liveMode && chamberManager.getCurrentStyle() == FilmStyle.DOUBLE_EXPOSURE) {
-            loadGhostPreview();
-        }
-    }
-
-    private void loadGhostPreview() {
-        ghostLoadGeneration++;
-        final int generation = ghostLoadGeneration;
-        final File cacheFile = new File(getCacheDir(), FilmProcessor.CACHE_FILE_NAME);
-        if (!cacheFile.isFile() || cacheFile.length() == 0L
-                || processingExecutor == null || processingExecutor.isShutdown()) {
-            doubleExposureGhost.setVisibility(View.GONE);
+    private void showDoubleExposureGhost(Bitmap rawExposure) {
+        if (doubleExposureGhost == null) {
             return;
         }
-        processingExecutor.execute(() -> {
-            final Bitmap decoded = BitmapFactory.decodeFile(cacheFile.getAbsolutePath());
-            runOnUiThread(() -> {
-                if (isDestroyed() || generation != ghostLoadGeneration || !liveMode
-                        || chamberManager.getCurrentStyle() != FilmStyle.DOUBLE_EXPOSURE) {
-                    recycleBitmap(decoded);
-                    return;
-                }
-                if (decoded == null) {
-                    doubleExposureGhost.setVisibility(View.GONE);
-                    return;
-                }
-                Bitmap old = ghostBitmap;
-                ghostBitmap = decoded;
-                doubleExposureGhost.setImageBitmap(decoded);
-                doubleExposureGhost.setVisibility(View.VISIBLE);
-                if (old != null && old != decoded && !old.isRecycled()) {
-                    old.recycle();
-                }
-            });
-        });
+        doubleExposureGhost.animate().cancel();
+        doubleExposureGhost.setImageBitmap(rawExposure);
+        doubleExposureGhost.setAlpha(0.22f);
+        doubleExposureGhost.setVisibility(View.VISIBLE);
+        doubleExposureGhost.animate()
+                .alpha(DOUBLE_GHOST_ALPHA)
+                .setDuration(170L)
+                .start();
+    }
+
+    private void clearDoubleExposureGhostView() {
+        if (doubleExposureGhost == null) {
+            return;
+        }
+        doubleExposureGhost.animate().cancel();
+        doubleExposureGhost.setImageDrawable(null);
+        doubleExposureGhost.setVisibility(View.GONE);
+        doubleExposureGhost.setAlpha(DOUBLE_GHOST_ALPHA);
+    }
+
+    private void armDoubleExposureFirePrompt() {
+        if (firePromptText == null) {
+            return;
+        }
+        firePromptText.setText(R.string.fire_prompt_double_half);
+        if (firePromptPulseAnimator == null) {
+            firePromptPulseAnimator = ObjectAnimator.ofFloat(firePromptText, View.ALPHA, 1f, 0.58f);
+            firePromptPulseAnimator.setDuration(520L);
+            firePromptPulseAnimator.setRepeatCount(ValueAnimator.INFINITE);
+            firePromptPulseAnimator.setRepeatMode(ValueAnimator.REVERSE);
+            firePromptPulseAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
+            firePromptPulseAnimator.start();
+        }
+    }
+
+    private void stopDoubleExposureFirePromptPulse() {
+        if (firePromptPulseAnimator != null) {
+            firePromptPulseAnimator.cancel();
+            firePromptPulseAnimator = null;
+        }
+        if (firePromptText != null) {
+            firePromptText.setAlpha(1f);
+        }
+    }
+
+    private void restoreNormalFirePrompt() {
+        stopDoubleExposureFirePromptPulse();
+        if (firePromptText != null) {
+            firePromptText.setText(R.string.fire_prompt);
+        }
+    }
+
+    /**
+     * Cancels a pending LIVE 2x first exposure and invalidates any in-flight LIVE double capture.
+     * The ghost overlay and fire prompt are restored immediately.
+     */
+    private void cancelPendingDoubleExposure() {
+        liveDoubleSessionToken++;
+        doubleExposureState.clear();
+        Bitmap pending = pendingDoubleExposure;
+        pendingDoubleExposure = null;
+        clearDoubleExposureGhostView();
+        recycleBitmap(pending);
+        restoreNormalFirePrompt();
     }
 
     private static void recycleBitmap(Bitmap bitmap) {
@@ -1056,6 +1100,7 @@ public class MainActivity extends AppCompatActivity {
         if (isCapturing || cameraBindingInProgress || rollExportInProgress) {
             return;
         }
+        cancelPendingDoubleExposure();
         lensFacing = lensFacing == CameraSelector.LENS_FACING_BACK
                 ? CameraSelector.LENS_FACING_FRONT
                 : CameraSelector.LENS_FACING_BACK;
@@ -1141,24 +1186,125 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
-        int selectedChamber = revolverView.settleNow();
+        final int selectedChamber = revolverView.settleNow();
         chamberManager.setChamber(selectedChamber);
-        chamberManager.markCurrentSpent();
-        revolverView.markChamberSpent(selectedChamber);
         final FilmStyle capturedStyle = chamberManager.getCurrentStyle();
+        if (doubleExposureState.hasPendingFirstExposure()
+                && (pendingDoubleExposure == null || pendingDoubleExposure.isRecycled())) {
+            cancelPendingDoubleExposure();
+        }
+        final boolean liveAtTrigger = liveMode;
+        final DoubleExposureState.Plan plan = doubleExposureState.planFor(liveAtTrigger, capturedStyle);
         final boolean mirror = lensFacing == CameraSelector.LENS_FACING_FRONT;
         final boolean intoRoll = rollMode;
         final long captureTimeMillis = System.currentTimeMillis();
         final ResolutionPreset capturePreset = resolutionPreset;
-        final boolean liveAtTrigger = liveMode;
         if (intoRoll) {
             hideStyleBadgeImmediately();
         }
 
+        if (plan == DoubleExposureState.Plan.LIVE_SECOND) {
+            // Snapshot the armed first exposure for the worker; the visible pending bitmap may be
+            // cancelled/recycled independently if the user spins or changes a control mid-capture.
+            final Bitmap firstSnapshot;
+            try {
+                firstSnapshot = pendingDoubleExposure.copy(Bitmap.Config.ARGB_8888, false);
+            } catch (RuntimeException error) {
+                Log.e(TAG, "Unable to snapshot first double exposure", error);
+                Toast.makeText(this, R.string.processing_failed, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (firstSnapshot == null) {
+                Toast.makeText(this, R.string.processing_failed, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            final int chamberIndex = selectedChamber;
+            final int sessionToken = liveDoubleSessionToken;
+            isCapturing = true;
+            playShutterFeedback();
+            updateShutterEnabled();
+            updateModeUi();
+            try {
+                capture.takePicture(processingExecutor, new ImageCapture.OnImageCapturedCallback() {
+                    @Override
+                    public void onCaptureSuccess(@NonNull ImageProxy image) {
+                        processLiveDoubleSecond(image, firstSnapshot, sessionToken, mirror, intoRoll,
+                                captureTimeMillis, capturePreset, chamberIndex);
+                    }
+
+                    @Override
+                    public void onError(@NonNull ImageCaptureException exception) {
+                        recycleBitmap(firstSnapshot);
+                        Log.e(TAG, "Second double-exposure capture failed", exception);
+                        postCaptureError(R.string.capture_failed);
+                    }
+                });
+            } catch (RuntimeException error) {
+                recycleBitmap(firstSnapshot);
+                Log.e(TAG, "Unable to start second double-exposure capture", error);
+                finishCaptureWithError(R.string.capture_failed);
+            }
+            return;
+        }
+
+        if (plan == DoubleExposureState.Plan.LIVE_FIRST) {
+            // Exposure 1/2 is held in memory only: no save, no advance, no spent primer yet.
+            final int sessionToken = liveDoubleSessionToken;
+            isCapturing = true;
+            playShutterFeedback();
+            updateShutterEnabled();
+            updateModeUi();
+            try {
+                capture.takePicture(processingExecutor, new ImageCapture.OnImageCapturedCallback() {
+                    @Override
+                    public void onCaptureSuccess(@NonNull ImageProxy image) {
+                        processLiveDoubleFirst(image, sessionToken, mirror, capturePreset);
+                    }
+
+                    @Override
+                    public void onError(@NonNull ImageCaptureException exception) {
+                        Log.e(TAG, "First double-exposure capture failed", exception);
+                        postCaptureError(R.string.capture_failed);
+                    }
+                });
+            } catch (RuntimeException error) {
+                Log.e(TAG, "Unable to start first double-exposure capture", error);
+                finishCaptureWithError(R.string.capture_failed);
+            }
+            return;
+        }
+
+        // BLIND double-burst and all single-exposure styles expose/advance mechanically at trigger.
+        chamberManager.markCurrentSpent();
+        revolverView.markChamberSpent(selectedChamber);
         isCapturing = true;
         playShutterFeedback();
         updateShutterEnabled();
         updateModeUi();
+
+        if (plan == DoubleExposureState.Plan.BLIND_BURST) {
+            // The user cannot see that 2x is armed, so one tap drives a locked rapid double-burst.
+            int blindJump = chamberManager.advanceBlind(random);
+            revolverView.advanceByChambers(blindJump);
+            try {
+                capture.takePicture(processingExecutor, new ImageCapture.OnImageCapturedCallback() {
+                    @Override
+                    public void onCaptureSuccess(@NonNull ImageProxy image) {
+                        processBlindBurstFirst(image, mirror, intoRoll, captureTimeMillis, capturePreset);
+                    }
+
+                    @Override
+                    public void onError(@NonNull ImageCaptureException exception) {
+                        Log.e(TAG, "BLIND double-burst frame 1 failed", exception);
+                        postCaptureError(R.string.capture_failed);
+                    }
+                });
+            } catch (RuntimeException error) {
+                Log.e(TAG, "Unable to start BLIND double-burst frame 1", error);
+                finishCaptureWithError(R.string.capture_failed);
+            }
+            return;
+        }
 
         // Instant mechanical advance before any file callback: LIVE steps +1, BLIND jumps 2-5.
         if (liveAtTrigger) {
@@ -1190,11 +1336,15 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void playShutterFeedback() {
+        playShutterFeedback(0.82f);
+    }
+
+    private void playShutterFeedback(float flashAlpha) {
         soundHelper.playShutter();
         shutterFlash.animate().cancel();
         shutterFlash.setAlpha(0f);
         shutterFlash.animate()
-                .alpha(0.82f)
+                .alpha(flashAlpha)
                 .setDuration(45L)
                 .setInterpolator(new DecelerateInterpolator())
                 .withEndAction(() -> {
@@ -1207,6 +1357,251 @@ public class MainActivity extends AppCompatActivity {
                             .start();
                 })
                 .start();
+    }
+
+    /**
+     * Converts and normalizes one camera frame on the processing executor, always closing the
+     * ImageProxy and recycling the temporary source bitmap. The returned raw exposure is owned by
+     * the caller.
+     */
+    private Bitmap decodeNormalizedExposure(ImageProxy image, boolean mirrorHorizontally,
+                                            ResolutionPreset preset) {
+        Bitmap source = null;
+        try {
+            int rotationDegrees = image.getImageInfo().getRotationDegrees();
+            source = convertImageProxyToBitmap(image);
+            return filmProcessor.normalizeRaw(source, rotationDegrees, mirrorHorizontally, preset);
+        } finally {
+            try {
+                image.close();
+            } catch (RuntimeException error) {
+                Log.w(TAG, "ImageProxy close failed", error);
+            }
+            recycleBitmap(source);
+        }
+    }
+
+    /**
+     * LIVE exposure 1/2 worker: keep the normalized raw frame in memory for the composition ghost
+     * and for the final blend when exposure 2 arrives.
+     */
+    private void processLiveDoubleFirst(ImageProxy image, int sessionToken, boolean mirrorHorizontally,
+                                        ResolutionPreset capturePreset) {
+        final Bitmap raw;
+        try {
+            raw = decodeNormalizedExposure(image, mirrorHorizontally, capturePreset);
+        } catch (RuntimeException error) {
+            Log.e(TAG, "Unable to develop first double exposure", error);
+            postCaptureError(R.string.capture_failed);
+            return;
+        }
+        runOnUiThread(() -> onLiveDoubleFirstCaptured(sessionToken, raw));
+    }
+
+    private void onLiveDoubleFirstCaptured(int sessionToken, Bitmap raw) {
+        if (isDestroyed() || sessionToken != liveDoubleSessionToken
+                || doubleExposureState.hasPendingFirstExposure()) {
+            recycleBitmap(raw);
+            if (!isDestroyed()) {
+                finishAbortedLiveDoubleCapture();
+            }
+            return;
+        }
+        pendingDoubleExposure = raw;
+        doubleExposureState.markFirstExposureCaptured();
+        showDoubleExposureGhost(raw);
+        armDoubleExposureFirePrompt();
+        isCapturing = false;
+        updateModeUi();
+        updateShutterEnabled();
+    }
+
+    private void finishAbortedLiveDoubleCapture() {
+        if (isDestroyed()) {
+            return;
+        }
+        isCapturing = false;
+        updateModeUi();
+        updateShutterEnabled();
+    }
+
+    /**
+     * LIVE exposure 2/2 worker: blend the armed first raw frame with the fresh second frame,
+     * save once, and only then let the UI commit the advance and clear the pending session state.
+     */
+    private void processLiveDoubleSecond(ImageProxy image, Bitmap firstSnapshot, int sessionToken,
+                                         boolean mirrorHorizontally, boolean intoRoll,
+                                         long captureTimeMillis, ResolutionPreset capturePreset,
+                                         int chamberIndex) {
+        Bitmap secondRaw = null;
+        Bitmap processed = null;
+        Bitmap nextThumbnail = null;
+        try {
+            try {
+                secondRaw = decodeNormalizedExposure(image, mirrorHorizontally, capturePreset);
+            } catch (RuntimeException error) {
+                Log.e(TAG, "Unable to convert second double exposure", error);
+                postCaptureError(R.string.capture_failed);
+                return;
+            }
+            if (sessionToken != liveDoubleSessionToken) {
+                runOnUiThread(this::finishAbortedLiveDoubleCapture);
+                return;
+            }
+            try {
+                processed = filmProcessor.processDoubleExposure(firstSnapshot, secondRaw, false);
+                if (sessionToken != liveDoubleSessionToken) {
+                    runOnUiThread(this::finishAbortedLiveDoubleCapture);
+                    return;
+                }
+                nextThumbnail = saveProcessedBitmap(processed, FilmStyle.DOUBLE_EXPOSURE,
+                        intoRoll, captureTimeMillis);
+            } catch (IOException error) {
+                Log.e(TAG, "Unable to save double exposure", error);
+                postCaptureError(R.string.save_failed);
+                return;
+            } catch (RuntimeException error) {
+                Log.e(TAG, "Unable to process double exposure", error);
+                postCaptureError(R.string.processing_failed);
+                return;
+            }
+            if (intoRoll) {
+                final int updatedCount = rollStore.count();
+                runOnUiThread(() -> onLiveDoubleRollSaved(updatedCount, chamberIndex));
+            } else {
+                final Bitmap thumbnail = nextThumbnail;
+                nextThumbnail = null;
+                runOnUiThread(() -> onLiveDoublePhotoSaved(thumbnail, chamberIndex));
+            }
+        } finally {
+            recycleBitmap(nextThumbnail);
+            recycleBitmap(processed);
+            recycleBitmap(secondRaw);
+            recycleBitmap(firstSnapshot);
+        }
+    }
+
+    /**
+     * BLIND double-burst frame 1 worker. Keeps the normalized raw frame and hands it to the main
+     * thread, which waits ~380 ms before firing the second shutter while isCapturing stays locked.
+     */
+    private void processBlindBurstFirst(ImageProxy image, boolean mirrorHorizontally, boolean intoRoll,
+                                        long captureTimeMillis, ResolutionPreset capturePreset) {
+        final Bitmap firstRaw;
+        try {
+            firstRaw = decodeNormalizedExposure(image, mirrorHorizontally, capturePreset);
+        } catch (RuntimeException error) {
+            Log.e(TAG, "Unable to develop BLIND double-burst frame 1", error);
+            postCaptureError(R.string.capture_failed);
+            return;
+        }
+        runOnUiThread(() -> armBlindSecondBurst(firstRaw, mirrorHorizontally, intoRoll,
+                captureTimeMillis, capturePreset));
+    }
+
+    private void armBlindSecondBurst(Bitmap firstRaw, boolean mirrorHorizontally, boolean intoRoll,
+                                     long captureTimeMillis, ResolutionPreset capturePreset) {
+        if (isDestroyed() || !isCapturing) {
+            recycleBitmap(firstRaw);
+            return;
+        }
+        final ImageCapture capture = imageCapture;
+        if (capture == null || !cameraBound) {
+            recycleBitmap(firstRaw);
+            finishCaptureWithError(R.string.camera_unavailable);
+            return;
+        }
+        burstIntermediateRaw = firstRaw;
+        final Runnable secondShot = () -> {
+            burstSecondShotRunnable = null;
+            final Bitmap ownedFirstRaw = burstIntermediateRaw;
+            burstIntermediateRaw = null;
+            if (ownedFirstRaw == null) {
+                return;
+            }
+            if (isDestroyed() || !isCapturing) {
+                recycleBitmap(ownedFirstRaw);
+                return;
+            }
+            // Second curtain: shutter sound #2 and a slightly softer flash, still locked.
+            playShutterFeedback(SECOND_BURST_FLASH_ALPHA);
+            try {
+                capture.takePicture(processingExecutor, new ImageCapture.OnImageCapturedCallback() {
+                    @Override
+                    public void onCaptureSuccess(@NonNull ImageProxy image) {
+                        processBlindBurstSecond(image, ownedFirstRaw, mirrorHorizontally, intoRoll,
+                                captureTimeMillis, capturePreset);
+                    }
+
+                    @Override
+                    public void onError(@NonNull ImageCaptureException exception) {
+                        recycleBitmap(ownedFirstRaw);
+                        Log.e(TAG, "BLIND double-burst frame 2 failed", exception);
+                        postCaptureError(R.string.capture_failed);
+                    }
+                });
+            } catch (RuntimeException error) {
+                recycleBitmap(ownedFirstRaw);
+                Log.e(TAG, "Unable to start BLIND double-burst frame 2", error);
+                finishCaptureWithError(R.string.capture_failed);
+            }
+        };
+        burstSecondShotRunnable = secondShot;
+        mainHandler.postDelayed(secondShot, BLIND_DOUBLE_BURST_DELAY_MS);
+    }
+
+    private void processBlindBurstSecond(ImageProxy image, Bitmap firstRaw,
+                                         boolean mirrorHorizontally, boolean intoRoll,
+                                         long captureTimeMillis, ResolutionPreset capturePreset) {
+        Bitmap secondRaw = null;
+        Bitmap processed = null;
+        Bitmap nextThumbnail = null;
+        try {
+            try {
+                secondRaw = decodeNormalizedExposure(image, mirrorHorizontally, capturePreset);
+            } catch (RuntimeException error) {
+                Log.e(TAG, "Unable to convert BLIND double-burst frame 2", error);
+                postCaptureError(R.string.capture_failed);
+                return;
+            }
+            try {
+                processed = filmProcessor.processDoubleExposure(firstRaw, secondRaw, true);
+                nextThumbnail = saveProcessedBitmap(processed, FilmStyle.DOUBLE_EXPOSURE,
+                        intoRoll, captureTimeMillis);
+            } catch (IOException error) {
+                Log.e(TAG, "Unable to save BLIND double-burst photo", error);
+                postCaptureError(R.string.save_failed);
+                return;
+            } catch (RuntimeException error) {
+                Log.e(TAG, "Unable to blend BLIND double-burst photo", error);
+                postCaptureError(R.string.processing_failed);
+                return;
+            }
+            if (intoRoll) {
+                final int updatedCount = rollStore.count();
+                runOnUiThread(() -> onRollFrameSaved(updatedCount));
+            } else {
+                final Bitmap thumbnail = nextThumbnail;
+                nextThumbnail = null;
+                runOnUiThread(() -> onPhotoSaved(thumbnail, FilmStyle.DOUBLE_EXPOSURE));
+            }
+        } finally {
+            recycleBitmap(nextThumbnail);
+            recycleBitmap(processed);
+            recycleBitmap(secondRaw);
+            recycleBitmap(firstRaw);
+        }
+    }
+
+    private Bitmap saveProcessedBitmap(Bitmap processed, FilmStyle style, boolean intoRoll,
+                                       long captureTimeMillis) throws IOException {
+        if (intoRoll) {
+            rollStore.saveFrame(processed, style.name(), captureTimeMillis);
+            return null;
+        }
+        MediaStoreSaver.saveTagged(
+                getApplicationContext(), processed, style.name(), captureTimeMillis);
+        return createThumbnail(processed);
     }
 
     /**
@@ -1296,27 +1691,33 @@ public class MainActivity extends AppCompatActivity {
         return Bitmap.createScaledBitmap(source, width, height, true);
     }
 
-    private void onPhotoSaved(Bitmap newThumbnail, FilmStyle capturedStyle) {
-        if (isDestroyed()) {
-            if (newThumbnail != null && !newThumbnail.isRecycled()) {
-                newThumbnail.recycle();
-            }
-            return;
-        }
+    private void applyPhotoSavedState(Bitmap newThumbnail, FilmStyle capturedStyle) {
         Bitmap oldThumbnail = thumbnailBitmap;
         thumbnailBitmap = newThumbnail;
         updateThumbnailDisplay();
         if (oldThumbnail != null && oldThumbnail != newThumbnail && !oldThumbnail.isRecycled()) {
             oldThumbnail.recycle();
         }
-
         frameCounter++;
         statePrefs.edit().putInt(KEY_FRAME_COUNTER, frameCounter).apply();
         updateFrameHud();
         showStyleBadge(capturedStyle);
-        refreshGhostAfterCaptureIfNeeded();
+    }
 
-        // Cylinder advancement already happened at trigger time; never roll or drift it here.
+    private void applyRollFrameSavedState(int updatedCount) {
+        rollCount = updatedCount;
+        frameCounter++;
+        statePrefs.edit().putInt(KEY_FRAME_COUNTER, frameCounter).apply();
+        updateFrameHud();
+    }
+
+    private void onPhotoSaved(Bitmap newThumbnail, FilmStyle capturedStyle) {
+        if (isDestroyed()) {
+            recycleBitmap(newThumbnail);
+            return;
+        }
+        applyPhotoSavedState(newThumbnail, capturedStyle);
+        // Normal/BLIND-burst cylinder advancement already happened at trigger time.
         isCapturing = false;
         updateModeUi();
         updateShutterEnabled();
@@ -1326,14 +1727,7 @@ public class MainActivity extends AppCompatActivity {
         if (isDestroyed()) {
             return;
         }
-        rollCount = updatedCount;
-        frameCounter++;
-        statePrefs.edit().putInt(KEY_FRAME_COUNTER, frameCounter).apply();
-        updateFrameHud();
-        refreshGhostAfterCaptureIfNeeded();
-
-        // Blind mode never reveals the style badge; only the private roll counter moves.
-        // The cylinder itself was already advanced at trigger time.
+        applyRollFrameSavedState(updatedCount);
         isCapturing = false;
         updateModeUi();
         if (rollCount >= RollStore.ROLL_CAPACITY) {
@@ -1341,6 +1735,44 @@ public class MainActivity extends AppCompatActivity {
         } else {
             updateShutterEnabled();
         }
+    }
+
+    private void onLiveDoublePhotoSaved(Bitmap newThumbnail, int chamberIndex) {
+        if (isDestroyed()) {
+            recycleBitmap(newThumbnail);
+            return;
+        }
+        applyPhotoSavedState(newThumbnail, FilmStyle.DOUBLE_EXPOSURE);
+        completeLiveDoubleExposure(chamberIndex);
+        updateShutterEnabled();
+    }
+
+    private void onLiveDoubleRollSaved(int updatedCount, int chamberIndex) {
+        if (isDestroyed()) {
+            return;
+        }
+        applyRollFrameSavedState(updatedCount);
+        completeLiveDoubleExposure(chamberIndex);
+        if (rollCount >= RollStore.ROLL_CAPACITY) {
+            developRoll(true);
+        } else {
+            updateShutterEnabled();
+        }
+    }
+
+    /**
+     * Called only after the LIVE second exposure has been saved. Clears/recycles the pending raw
+     * exposure and ghost, consumes the primer, advances +1 and unlocks the next shutter press.
+     */
+    private void completeLiveDoubleExposure(int chamberIndex) {
+        cancelPendingDoubleExposure();
+        chamberManager.setChamber(chamberIndex);
+        chamberManager.markCurrentSpent();
+        revolverView.markChamberSpent(chamberIndex);
+        chamberManager.advance();
+        revolverView.advanceOneChamber();
+        isCapturing = false;
+        updateModeUi();
     }
 
     private void hideStyleBadgeImmediately() {
@@ -1409,6 +1841,7 @@ public class MainActivity extends AppCompatActivity {
         if (isCapturing || rollExportInProgress) {
             return;
         }
+        cancelPendingDoubleExposure();
         chamberManager.shuffle(random);
         revolverView.setChamberStyles(chamberManager.getChambers());
         revolverView.spinReload();
@@ -1541,6 +1974,14 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (burstSecondShotRunnable != null) {
+            mainHandler.removeCallbacks(burstSecondShotRunnable);
+            burstSecondShotRunnable = null;
+        }
+        Bitmap burstRaw = burstIntermediateRaw;
+        burstIntermediateRaw = null;
+        recycleBitmap(burstRaw);
+        cancelPendingDoubleExposure();
         if (guideDialog != null) {
             guideDialog.setOnDismissListener(null);
             if (guideDialog.isShowing()) {
@@ -1581,15 +2022,9 @@ public class MainActivity extends AppCompatActivity {
         if (focusReticleView != null) {
             focusReticleView.clear();
         }
-        ghostLoadGeneration++;
         if (previewView != null) {
             previewView.setLayerType(View.LAYER_TYPE_NONE, null);
         }
-        if (doubleExposureGhost != null) {
-            doubleExposureGhost.setImageDrawable(null);
-        }
-        recycleBitmap(ghostBitmap);
-        ghostBitmap = null;
         if (processingExecutor != null) {
             processingExecutor.shutdownNow();
         }

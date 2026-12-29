@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Retired Cam</string>
 
     <string name="flash_off">ВСПЫШКА ВЫКЛ</string>
@@ -6,7 +6,7 @@
     <string name="flash_auto">ВСПЫШКА АВТО</string>
     <string name="lens_rear">ОСНОВНАЯ</string>
     <string name="lens_front">ФРОНТАЛЬНАЯ</string>
-    <string name="reload_label">ПЕРЕЗАРЯДКА</string>
+    <string name="reload_label">ЗАРЯД</string>
 
     <string name="cd_flash">Переключить вспышку</string>
     <string name="cd_lens">Переключить камеру</string>
@@ -51,11 +51,12 @@
     <string name="exposure_unavailable">Экспозиция недоступна для этой камеры.</string>
     <string name="zoom_unavailable">Зум недоступен для этой камеры.</string>
     <string name="cd_toggle_mode">Переключить режим СРАЗУ или ПЛЁНКА 12</string>
-    <string name="mode_blind">ВСЛЕПУЮ</string>
-    <string name="mode_live">ПРЕВЬЮ</string>
+    <string name="mode_blind">СЛЕПО</string>
+    <string name="mode_live">ВИД</string>
     <string name="mode_divider">|</string>
     <string name="cd_toggle_live">Переключить съёмку вслепую или с превью фильтров</string>
     <string name="fire_prompt">СНЯТЬ</string>
+    <string name="fire_prompt_double_half" tools:ignore="TypographyFractions">2× (1/2)</string>
     <string name="fire_arrow">↓</string>
     <string name="develop_action">ПРОЯВИТЬ</string>
     <string name="roll_initial">00/12</string>
@@ -79,7 +80,7 @@
     <string name="style_cold_night">НОЧНОЕ КИНО</string>
     <string name="style_hard_bw">ЖЁСТКОЕ Ч/Б</string>
     <string name="style_lomo_cross">ЛОМО-КРОСС</string>
-    <string name="style_double_exposure">БРАК: ДВОЙНОЙ КАДР</string>
+    <string name="style_double_exposure">2× КАДР</string>
     <string name="style_contact_sheet">КОНТАКТ-ЛИСТ</string>
     <string name="style_unknown">НЕИЗВЕСТНО</string>
 
@@ -125,13 +126,13 @@
     <string name="guide_num_05">05</string>
     <string name="guide_item_1_title">БАРАБАН И СПУСК</string>
     <string name="guide_item_1_body">Нажми на верхний патрон, чтобы сделать кадр. Крути барабан свайпом или нажми на боковой патрон для выбора.</string>
-    <string name="guide_item_2_title">ПРЕВЬЮ И ВСЛЕПУЮ</string>
-    <string name="guide_item_2_body">В режиме ПРЕВЬЮ видно названия стилей и живой фильтр. ВСЛЕПУЮ прячет эффекты и после каждого кадра случайно перекидывает барабан.</string>
+    <string name="guide_item_2_title">ВИД И СЛЕПО</string>
+    <string name="guide_item_2_body">«ВИД» показывает коды стилей и живой фильтр: 2× делает второй кадр с призраком первого. «СЛЕПО» прячет стили и перекидывает барабан, а 2× снимает быструю двойную серию.</string>
     <string name="guide_item_3_title">СРАЗУ И ПЛЁНКА 12</string>
     <string name="guide_item_3_body">СРАЗУ сохраняет фото в галерею. ПЛЁНКА 12 копит 12 скрытых кадров, пока не нажмёшь «ПРОЯВИТЬ».</string>
     <string name="guide_item_4_title">РАЗРЕШЕНИЕ И КНОПКИ</string>
     <string name="guide_item_4_body">Нажми на 480P в видоискателе, чтобы выбрать 480P / 720P / 1080P. Кнопки громкости работают как спуск.</string>
-    <string name="guide_item_5_title">ПЕРЕЗАРЯДКА И КОНТАКТ-ЛИСТ</string>
-    <string name="guide_item_5_body">ПЕРЕЗАРЯДКА перемешивает каморы и обновляет гильзы. В галерее можно собрать контакт-лист на 35 мм.</string>
+    <string name="guide_item_5_title">ЗАРЯД И КОНТАКТ-ЛИСТ</string>
+    <string name="guide_item_5_body">ЗАРЯД перемешивает каморы, обновляет гильзы и отменяет незавершённый кадр 2×. В галерее можно собрать контакт-лист на 35 мм.</string>
     <string name="guide_dismiss">ПОНЯТНО</string>
 </resources>
