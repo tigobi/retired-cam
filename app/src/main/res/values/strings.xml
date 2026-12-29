@@ -77,4 +77,18 @@
     <string name="contact_sheet_generating">Developing contact sheet...</string>
     <string name="contact_sheet_saved">Contact sheet saved to Roll</string>
     <string name="contact_sheet_failed">Could not develop contact sheet.</string>
+
+    <string name="hud_mode_roll">ROLL 12</string>
+    <string name="cd_toggle_mode">Toggle Instant or Roll 12 shooting mode</string>
+    <string name="develop_action">DEVELOP</string>
+    <string name="roll_initial">00/12</string>
+    <string name="roll_counter_format">%1$02d/12</string>
+    <string name="cd_roll_counter">Roll 12 pending frames: %1$d of 12</string>
+    <string name="roll_full_developing">ROLL 12 COMPLETE // DEVELOPING</string>
+    <string name="roll_developing">Developing roll...</string>
+    <string name="roll_empty">Roll is empty. Shoot a frame first.</string>
+    <string name="roll_developed_toast">Roll developed: %1$d frames</string>
+    <string name="roll_develop_failed">Could not finish developing roll.</string>
+    <string name="developed_prompt_format">ROLL DEVELOPED // %1$d FRAMES</string>
+    <string name="developed_prompt_make">MAKE SHEET</string>
 </resources>

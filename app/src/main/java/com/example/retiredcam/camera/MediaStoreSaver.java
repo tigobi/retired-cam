@@ -43,8 +43,13 @@ public final class MediaStoreSaver {
      * Saves a captured photo and writes Make/Model/UserComment/DateTimeOriginal EXIF tags.
      */
     public static Uri saveTagged(Context context, Bitmap bitmap, String styleTag) throws IOException {
+        return saveTagged(context, bitmap, styleTag, System.currentTimeMillis());
+    }
+
+    public static Uri saveTagged(Context context, Bitmap bitmap, String styleTag, long timestampMillis)
+            throws IOException {
         Objects.requireNonNull(context, "context");
-        return save(context.getContentResolver(), bitmap, System.currentTimeMillis(), styleTag);
+        return save(context.getContentResolver(), bitmap, timestampMillis, styleTag);
     }
 
     public static Uri save(ContentResolver resolver, Bitmap bitmap, long timestampMillis, String styleTag)
