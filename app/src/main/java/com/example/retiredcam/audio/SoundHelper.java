@@ -20,6 +20,7 @@ public final class SoundHelper {
     private final AudioTrack[] tickTracks = new AudioTrack[TICK_VOICES];
     private final AudioTrack shutterTrack;
     private final AudioTrack reloadTrack;
+    private final AudioTrack lensWhirTrack;
     private int nextTickVoice;
     private boolean released;
 
@@ -27,12 +28,14 @@ public final class SoundHelper {
         short[] tickPcm = buildTickPcm();
         short[] shutterPcm = buildShutterPcm();
         short[] reloadPcm = buildReloadPcm();
+        short[] lensWhirPcm = buildLensWhirPcm();
 
         for (int i = 0; i < TICK_VOICES; i++) {
             tickTracks[i] = createStaticTrack(tickPcm, "tick-" + i);
         }
         shutterTrack = createStaticTrack(shutterPcm, "shutter");
         reloadTrack = createStaticTrack(reloadPcm, "reload");
+        lensWhirTrack = createStaticTrack(lensWhirPcm, "lens-whir");
     }
 
     public void playTick() {
@@ -64,6 +67,15 @@ public final class SoundHelper {
         }
     }
 
+    public void playLensWhir() {
+        synchronized (lock) {
+            if (released) {
+                return;
+            }
+            replay(lensWhirTrack, "lens-whir");
+        }
+    }
+
     public void release() {
         synchronized (lock) {
             if (released) {
@@ -75,6 +87,7 @@ public final class SoundHelper {
             }
             releaseTrack(shutterTrack);
             releaseTrack(reloadTrack);
+            releaseTrack(lensWhirTrack);
         }
     }
 
@@ -221,6 +234,28 @@ public final class SoundHelper {
         }
         applyEdgeFades(buffer, 2f, 12f);
         return toPcm16(buffer, 0.80f);
+    }
+
+    private static short[] buildLensWhirPcm() {
+        double duration = 0.19;
+        int count = samplesFor(duration);
+        float[] buffer = new float[count];
+        Noise noise = new Noise(0x1E75A11L);
+        double smoothedNoise = 0.0;
+        for (int i = 0; i < count; i++) {
+            double t = i / (double) SAMPLE_RATE;
+            double progress = t / duration;
+            double envelope = Math.sin(Math.PI * Math.min(1.0, progress));
+            double frequency = 460.0 + 330.0 * progress;
+            // Soft focus-motor glide with a touch of brushed mechanical noise.
+            double tone = Math.sin(TWO_PI * frequency * t) * 0.62
+                    + Math.sin(TWO_PI * frequency * 2.02 * t) * 0.16;
+            smoothedNoise = smoothedNoise * 0.82 + noise.next() * 0.18;
+            double motorNoise = smoothedNoise * 0.42;
+            buffer[i] = (float) ((tone + motorNoise) * envelope * envelope * 0.36);
+        }
+        applyEdgeFades(buffer, 3f, 10f);
+        return toPcm16(buffer, 0.42f);
     }
 
     private static int samplesFor(double seconds) {

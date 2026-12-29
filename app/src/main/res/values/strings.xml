@@ -31,4 +31,22 @@
     <string name="no_gallery_app">No gallery app found.</string>
     <string name="no_photo_yet">No photo captured yet.</string>
     <string name="flash_unavailable">Flash unavailable on this lens.</string>
+
+    <string name="hud_resolution">480P</string>
+    <string name="hud_mode_instant">INSTANT</string>
+    <string name="hud_frame_initial">FRAME 0000</string>
+    <string name="hud_frame_format">FRAME %04d</string>
+    <string name="hud_ev_initial">EV +0.0</string>
+    <string name="hud_ev_format">EV %+.1f</string>
+    <string name="hud_ev_unsupported">EV --</string>
+    <string name="hud_zoom_initial">1.0X</string>
+    <string name="hud_zoom_format">%.1fX</string>
+    <string name="ev_decrease">EV-</string>
+    <string name="ev_increase">EV+</string>
+    <string name="cd_ev_decrease">Decrease exposure compensation</string>
+    <string name="cd_ev_increase">Increase exposure compensation</string>
+    <string name="cd_zoom_toggle">Cycle stepped zoom</string>
+    <string name="cd_focus_area">Tap to focus and meter</string>
+    <string name="exposure_unavailable">Exposure control unavailable on this lens.</string>
+    <string name="zoom_unavailable">Zoom control unavailable.</string>
 </resources>
