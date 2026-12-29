@@ -41,7 +41,6 @@ public class PreviewFrameLayout extends FrameLayout {
         }
 
         if ((long) availableWidth * RATIO_HEIGHT <= (long) availableHeight * RATIO_WIDTH) {
-            // 3:4 target; width-limited branch keeps the largest exact integer ratio that fits.
             // Width-limited: full available width, derive height from 3:4.
             previewWidth = availableWidth;
             previewHeight = (int) ((long) previewWidth * RATIO_HEIGHT / RATIO_WIDTH);
