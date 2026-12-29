@@ -139,7 +139,6 @@ public class MainActivity extends AppCompatActivity {
     private boolean permissionRequestedThisSession;
     private boolean permissionPanelVisible;
 
-    private Uri lastPhotoUri;
     private Bitmap thumbnailBitmap;
     private int badgeToken;
     private Runnable pendingBadgeHide;
@@ -255,7 +254,7 @@ public class MainActivity extends AppCompatActivity {
         lensButton.setOnClickListener(v -> toggleLens());
         reloadButton.setOnClickListener(v -> requestReload());
         shutterButton.setOnClickListener(v -> onShutterPressed());
-        thumbnailButton.setOnClickListener(v -> openLastPhoto());
+        thumbnailButton.setOnClickListener(v -> openGallery());
         permissionAction.setOnClickListener(v -> onPermissionActionClicked());
         evMinusButton.setOnClickListener(v -> adjustExposure(-1));
         evPlusButton.setOnClickListener(v -> adjustExposure(1));
@@ -787,11 +786,11 @@ public class MainActivity extends AppCompatActivity {
         Bitmap nextThumbnail = null;
         try {
             processed = filmProcessor.process(source, rotationDegrees, mirrorHorizontally, style);
-            Uri savedUri = MediaStoreSaver.save(getApplicationContext(), processed);
+            MediaStoreSaver.saveTagged(getApplicationContext(), processed, style.name());
             nextThumbnail = createThumbnail(processed);
             final Bitmap thumbnail = nextThumbnail;
             nextThumbnail = null;
-            runOnUiThread(() -> onPhotoSaved(savedUri, thumbnail, style));
+            runOnUiThread(() -> onPhotoSaved(thumbnail, style));
         } catch (IOException error) {
             Log.e(TAG, "Unable to save photo", error);
             postCaptureError(R.string.save_failed);
@@ -838,14 +837,13 @@ public class MainActivity extends AppCompatActivity {
         return Bitmap.createScaledBitmap(source, width, height, true);
     }
 
-    private void onPhotoSaved(Uri savedUri, Bitmap newThumbnail, FilmStyle capturedStyle) {
+    private void onPhotoSaved(Bitmap newThumbnail, FilmStyle capturedStyle) {
         if (isDestroyed()) {
             if (newThumbnail != null && !newThumbnail.isRecycled()) {
                 newThumbnail.recycle();
             }
             return;
         }
-        lastPhotoUri = savedUri;
         Bitmap oldThumbnail = thumbnailBitmap;
         thumbnailBitmap = newThumbnail;
         thumbnailButton.setImageBitmap(newThumbnail);
@@ -924,18 +922,12 @@ public class MainActivity extends AppCompatActivity {
         soundHelper.playReload();
     }
 
-    private void openLastPhoto() {
-        if (lastPhotoUri == null) {
-            Toast.makeText(this, R.string.no_photo_yet, Toast.LENGTH_SHORT).show();
-            return;
-        }
-        Intent intent = new Intent(Intent.ACTION_VIEW);
-        intent.setDataAndType(lastPhotoUri, "image/jpeg");
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    private void openGallery() {
         try {
-            startActivity(intent);
-        } catch (ActivityNotFoundException | SecurityException error) {
-            Toast.makeText(this, R.string.no_gallery_app, Toast.LENGTH_SHORT).show();
+            startActivity(new Intent(this, GalleryActivity.class));
+        } catch (ActivityNotFoundException error) {
+            Log.w(TAG, "Unable to open gallery", error);
+            Toast.makeText(this, R.string.gallery_open_failed, Toast.LENGTH_SHORT).show();
         }
     }
 
