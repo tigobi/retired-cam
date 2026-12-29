@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Retired Cam</string>
 
     <string name="flash_off">FLASH OFF</string>
@@ -56,6 +56,7 @@
     <string name="mode_divider">|</string>
     <string name="cd_toggle_live">Toggle blind neutral preview or live filtered preview</string>
     <string name="fire_prompt">TAP TO FIRE</string>
+    <string name="fire_prompt_double_half" tools:ignore="TypographyFractions">2× (1/2)</string>
     <string name="fire_arrow">↓</string>
     <string name="develop_action">DEVELOP</string>
     <string name="roll_initial">00/12</string>
@@ -124,12 +125,12 @@
     <string name="guide_item_1_title">REVOLVER SHUTTER</string>
     <string name="guide_item_1_body">Tap the highlighted top cartridge to shoot; swipe the drum to spin; tap a side cartridge to select it.</string>
     <string name="guide_item_2_title">LIVE vs BLIND</string>
-    <string name="guide_item_2_body">LIVE shows mode codes and a live filter preview; BLIND hides styles behind the cartridges and jumps randomly after each shot.</string>
+    <string name="guide_item_2_body">LIVE shows style codes and a live filter: 2× takes a second exposure with a ghost of the first. BLIND hides styles and jumps randomly; 2× fires a rapid double-burst.</string>
     <string name="guide_item_3_title">INSTANT vs ROLL 12</string>
     <string name="guide_item_3_body">INSTANT saves immediately; ROLL 12 shoots a 12-frame blind roll until you tap DEVELOP.</string>
     <string name="guide_item_4_title">RESOLUTION &amp; CONTROLS</string>
     <string name="guide_item_4_body">Tap 480P in the viewfinder to switch 480P / 720P / 1080P; use the volume buttons as a hardware shutter.</string>
     <string name="guide_item_5_title">RELOAD &amp; CONTACT SHEET</string>
-    <string name="guide_item_5_body">RELOAD shuffles chambers and resets spent primers; open the gallery to build 35mm contact sheets.</string>
+    <string name="guide_item_5_body">RELOAD shuffles chambers, resets primers and cancels a pending 2× shot; open the gallery to build 35mm contact sheets.</string>
     <string name="guide_dismiss">GOT IT</string>
 </resources>

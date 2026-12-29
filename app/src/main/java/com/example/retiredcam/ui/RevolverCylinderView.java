@@ -14,14 +14,17 @@ import android.view.View;
 import android.view.ViewConfiguration;
 
 import com.example.retiredcam.logic.FilmStyle;
+import com.example.retiredcam.logic.RevolverGeometry;
 import com.example.retiredcam.logic.RevolverPhysics;
 
 import java.util.Random;
 
 /**
- * Flat industrial revolver dial. Matte circular drum, precision perimeter ticks, six flat recessed
- * chambers with always-upright labels, and a top 12 o'clock cartridge that acts as the shutter.
- * All paints, paths and text metrics are cached; onDraw allocates nothing.
+ * Flat industrial six-chamber revolver dial. The drum has a scalloped silhouette with six shallow
+ * concave flutes, machined marks on the raised flats and a rotating six-point extractor star.
+ * Six recessed chambers carry flat cartridges with always-upright LIVE etch labels; the top
+ * 12 o'clock cartridge is the shutter. All paints, paths and text metrics are cached; onDraw
+ * allocates nothing.
  */
 public class RevolverCylinderView extends View {
 
@@ -33,6 +36,13 @@ public class RevolverCylinderView extends View {
         void onReloadRequested();
 
         void onShutterPressed();
+
+        /**
+         * Called as soon as the user starts dragging the drum or chooses another side chamber,
+         * before the rotation animation settles.
+         */
+        default void onCylinderInteractionStarted() {
+        }
     }
 
     private static final int MODE_IDLE = 0;
@@ -45,32 +55,35 @@ public class RevolverCylinderView extends View {
     private static final float MAX_FLING_VELOCITY = 2600f;
     private static final long MAX_INERTIA_NANOS = 4_200_000_000L;
     private static final float TOP_CHAMBER_PRESS_DEPTH = 0.060f;
-    private static final int DIAL_TICK_COUNT = 72;
+    private static final float DRUM_STROKE_WIDTH_DP = 1.4f;
 
     private static final int COLOR_DRUM_FILL = 0xFF141416;
-    private static final int COLOR_DRUM_STROKE = 0xFF2E2E32;
-    private static final int COLOR_DIAL_TICK = 0xFF26262A;
-    private static final int COLOR_HUB_FILL = 0xFF0E0E10;
-    private static final int COLOR_HUB_STROKE = 0xFF26262A;
-    private static final int COLOR_PIVOT_DOT = 0xFF3A3A40;
+    private static final int COLOR_DRUM_STROKE = 0xFF323238;
+    private static final int COLOR_KNURL_TICK = 0xFF26262A;
+    private static final int COLOR_LOCK_NOTCH = 0xFF3A3A42;
+    private static final int COLOR_EXTRACTOR_FILL = 0xFF1D1D22;
+    private static final int COLOR_EXTRACTOR_STROKE = 0xFF383840;
+    private static final int COLOR_EJECTOR_FILL = 0xFF0B0B0D;
+    private static final int COLOR_PIVOT_DOT = 0xFF4A4A52;
     private static final int COLOR_BORE_FILL = 0xFF09090B;
     private static final int COLOR_BORE_STROKE = 0xFF2C2C32;
-    private static final int COLOR_BRASS_INACTIVE = 0xFF7C6A47;
-    private static final int COLOR_BRASS_ACTIVE = 0xFFA68D5B;
+    private static final int COLOR_BRASS_INACTIVE = 0xFF87734C;
+    private static final int COLOR_BRASS_ACTIVE = 0xFFA88F5D;
     private static final int COLOR_BRASS_FIRED = 0xFF4E4534;
     private static final int COLOR_EXTRACTOR_GROOVE = 0xFF40372A;
-    private static final int COLOR_PRIMER_FILL = 0xFF1E1C19;
-    private static final int COLOR_PRIMER_STROKE = 0xFF8A7957;
+    private static final int COLOR_PRIMER_FILL_LIVE = 0xFF1E1C19;
+    private static final int COLOR_PRIMER_STROKE_LIVE = 0xFF8A7957;
+    private static final int COLOR_PRIMER_FILL_BLIND = 0xFF5C503B;
+    private static final int COLOR_PRIMER_STROKE_BLIND = 0xFF332C21;
     private static final int COLOR_DENT = 0xFF0D0D0F;
     private static final int COLOR_ACTIVE_PRESSED_FILL = 0xFF2A1810;
     private static final int COLOR_ACCENT = 0xFFFF6B00;
     private static final int COLOR_LABEL_LIVE_ACTIVE = 0xFFECE6D8;
     private static final int COLOR_LABEL_LIVE_INACTIVE = 0xFFACA493;
     private static final int COLOR_INDICATOR_DOT = 0xFF66666B;
-    private static final float PRIMER_RADIUS_TO_BORE_RATIO = 0.54f;
-    private static final float LABEL_TEXT_SIZE_TO_BORE_RATIO = 0.24f;
     private static final float LABEL_LETTER_SPACING = 0.08f;
-    private static final float LABEL_MAX_WIDTH_TO_INNER_PRIMER_RATIO = 1.65f;
+    private static final float[] MACHINING_OFFSETS_DEG = {-12f, -8f, -4f, 0f, 4f, 8f, 12f};
+    private static final float CHAMBER_GAP_OFFSET_DEG = 30f;
 
     private final float density;
     private final float touchSlop;
@@ -119,12 +132,15 @@ public class RevolverCylinderView extends View {
     private float chamberRadius;
     private float caseRimRadius;
     private float extractorGrooveRadius;
-    private float primerRadius;
+    private float livePrimerRadius;
+    private float blindPrimerRadius;
     private float innerPrimerRadius;
-    private float dentRadius;
+    private float blindDentRadius;
     private float activeRingRadius;
     private float topFireHitRadius;
-    private float hubRadius;
+    private float extractorStarOuterRadius;
+    private float extractorStarInnerRadius;
+    private float ejectorPinRadius;
     private float pivotRadius;
     private float indicatorDotRadius;
     private float labelCenteredBaseline;
@@ -136,15 +152,21 @@ public class RevolverCylinderView extends View {
     private final float[] chamberLocalY = new float[RevolverPhysics.SECTOR_COUNT];
 
     // Static paths cached in onSizeChanged.
+    private final Path drumSilhouettePath = new Path();
+    private final Path fluteCutPath = new Path();
+    private final Path extractorStarPath = new Path();
     private final Path dialTicksPath = new Path();
+    private final Path lockNotchesPath = new Path();
     private final Path topTickPath = new Path();
 
     // Flat solid-colour paints cached once.
     private final Paint drumFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint drumStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint dialTickPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint hubFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint hubStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint lockNotchPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint extractorFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint extractorStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint ejectorPinPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pivotDotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint boreFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint boreStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -200,18 +222,26 @@ public class RevolverCylinderView extends View {
         drumFillPaint.setStyle(Paint.Style.FILL);
         drumFillPaint.setColor(COLOR_DRUM_FILL);
         drumStrokePaint.setStyle(Paint.Style.STROKE);
-        drumStrokePaint.setStrokeWidth(hairline);
+        drumStrokePaint.setStrokeWidth(DRUM_STROKE_WIDTH_DP * density);
+        drumStrokePaint.setStrokeJoin(Paint.Join.ROUND);
         drumStrokePaint.setColor(COLOR_DRUM_STROKE);
 
         dialTickPaint.setStyle(Paint.Style.STROKE);
         dialTickPaint.setStrokeWidth(Math.max(1f, density));
-        dialTickPaint.setColor(COLOR_DIAL_TICK);
+        dialTickPaint.setColor(COLOR_KNURL_TICK);
+        lockNotchPaint.setStyle(Paint.Style.STROKE);
+        lockNotchPaint.setStrokeWidth(DRUM_STROKE_WIDTH_DP * density);
+        lockNotchPaint.setStrokeCap(Paint.Cap.ROUND);
+        lockNotchPaint.setColor(COLOR_LOCK_NOTCH);
 
-        hubFillPaint.setStyle(Paint.Style.FILL);
-        hubFillPaint.setColor(COLOR_HUB_FILL);
-        hubStrokePaint.setStyle(Paint.Style.STROKE);
-        hubStrokePaint.setStrokeWidth(Math.max(1f, density));
-        hubStrokePaint.setColor(COLOR_HUB_STROKE);
+        extractorFillPaint.setStyle(Paint.Style.FILL);
+        extractorFillPaint.setColor(COLOR_EXTRACTOR_FILL);
+        extractorStrokePaint.setStyle(Paint.Style.STROKE);
+        extractorStrokePaint.setStrokeWidth(Math.max(1f, density));
+        extractorStrokePaint.setStrokeJoin(Paint.Join.MITER);
+        extractorStrokePaint.setColor(COLOR_EXTRACTOR_STROKE);
+        ejectorPinPaint.setStyle(Paint.Style.FILL);
+        ejectorPinPaint.setColor(COLOR_EJECTOR_FILL);
         pivotDotPaint.setStyle(Paint.Style.FILL);
         pivotDotPaint.setColor(COLOR_PIVOT_DOT);
 
@@ -226,10 +256,10 @@ public class RevolverCylinderView extends View {
         extractorGroovePaint.setStrokeWidth(Math.max(1f, density));
         extractorGroovePaint.setColor(COLOR_EXTRACTOR_GROOVE);
         primerFillPaint.setStyle(Paint.Style.FILL);
-        primerFillPaint.setColor(COLOR_PRIMER_FILL);
+        primerFillPaint.setColor(COLOR_PRIMER_FILL_LIVE);
         primerStrokePaint.setStyle(Paint.Style.STROKE);
         primerStrokePaint.setStrokeWidth(Math.max(1f, density));
-        primerStrokePaint.setColor(COLOR_PRIMER_STROKE);
+        primerStrokePaint.setColor(COLOR_PRIMER_STROKE_LIVE);
         dentPaint.setStyle(Paint.Style.FILL);
         dentPaint.setColor(COLOR_DENT);
         activeRingPaint.setStyle(Paint.Style.STROKE);
@@ -413,29 +443,35 @@ public class RevolverCylinderView extends View {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
         centerX = width * 0.5f;
         centerY = height * 0.5f;
-        radius = Math.min(width, height) * 0.49f;
+        radius = Math.min(width, height) * RevolverGeometry.DRUM_RADIUS_RATIO;
         if (radius <= 0f) {
             return;
         }
-        chamberOrbitRadius = radius * 0.60f;
-        chamberRadius = radius * 0.235f;
-        caseRimRadius = chamberRadius * 0.82f;
-        extractorGrooveRadius = caseRimRadius * 0.88f;
-        primerRadius = chamberRadius * PRIMER_RADIUS_TO_BORE_RATIO;
-        innerPrimerRadius = Math.max(0f, primerRadius - primerStrokePaint.getStrokeWidth());
-        dentRadius = primerRadius * 0.36f;
+        chamberOrbitRadius = radius * RevolverGeometry.CHAMBER_ORBIT_TO_DRUM_RATIO;
+        chamberRadius = radius * RevolverGeometry.CHAMBER_RADIUS_TO_DRUM_RATIO;
+        caseRimRadius = chamberRadius * RevolverGeometry.CASE_RIM_TO_CHAMBER_RATIO;
+        extractorGrooveRadius = caseRimRadius * RevolverGeometry.EXTRACTOR_GROOVE_TO_RIM_RATIO;
+        livePrimerRadius = RevolverGeometry.primerRadius(chamberRadius, true);
+        blindPrimerRadius = RevolverGeometry.primerRadius(chamberRadius, false);
+        innerPrimerRadius = Math.max(0f, livePrimerRadius - primerStrokePaint.getStrokeWidth());
+        blindDentRadius = blindPrimerRadius * RevolverGeometry.DENT_TO_BLIND_PRIMER_RATIO;
         activeRingRadius = chamberRadius + 2.6f * density;
         topFireHitRadius = activeRingRadius + activeRingPaint.getStrokeWidth() * 0.5f + 2f * density;
-        hubRadius = radius * 0.115f;
-        pivotRadius = Math.max(1.8f * density, radius * 0.012f);
+        extractorStarOuterRadius = radius * RevolverGeometry.STAR_OUTER_TO_DRUM_RATIO;
+        extractorStarInnerRadius = extractorStarOuterRadius
+                * RevolverGeometry.STAR_INNER_TO_OUTER_RATIO;
+        ejectorPinRadius = radius * RevolverGeometry.EJECTOR_PIN_TO_DRUM_RATIO;
+        pivotRadius = Math.max(1.4f * density, radius * RevolverGeometry.EJECTOR_DOT_TO_DRUM_RATIO);
         indicatorDotRadius = 1.0f * density;
 
+        buildDrumSilhouette();
+        buildExtractorStar();
         buildDialTicks();
         buildTopTick();
         buildChamberCoordinates();
 
-        labelBaseTextSize = chamberRadius * LABEL_TEXT_SIZE_TO_BORE_RATIO;
-        labelMaxWidth = innerPrimerRadius * LABEL_MAX_WIDTH_TO_INNER_PRIMER_RATIO;
+        labelBaseTextSize = chamberRadius * RevolverGeometry.LABEL_TEXT_SIZE_TO_CHAMBER_RATIO;
+        labelMaxWidth = innerPrimerRadius * RevolverGeometry.LABEL_MAX_WIDTH_TO_INNER_PRIMER_RATIO;
         fitChamberLabelSizes();
         labelPaint.setTextSize(labelBaseTextSize);
         Paint.FontMetrics metrics = labelPaint.getFontMetrics();
@@ -465,16 +501,60 @@ public class RevolverCylinderView extends View {
         }
     }
 
+    /**
+     * Subtracts six large, shallow circles from the outer drum circle. Each bite is centered in a
+     * gap between chambers and removes at most 5% of the radius, leaving crisp concave scallops.
+     */
+    private void buildDrumSilhouette() {
+        drumSilhouettePath.reset();
+        drumSilhouettePath.addCircle(centerX, centerY, radius, Path.Direction.CW);
+        float scoopRadius = radius * RevolverGeometry.FLUTE_SCOOP_RADIUS_TO_DRUM_RATIO;
+        float scoopDistance = radius * RevolverGeometry.FLUTE_SCOOP_CENTER_TO_DRUM_RATIO;
+        for (int i = 0; i < RevolverGeometry.CHAMBER_COUNT; i++) {
+            double gapAngle = Math.toRadians(-90f + CHAMBER_GAP_OFFSET_DEG
+                    + i * RevolverPhysics.DEGREES_PER_SECTOR);
+            float cutX = centerX + (float) Math.cos(gapAngle) * scoopDistance;
+            float cutY = centerY + (float) Math.sin(gapAngle) * scoopDistance;
+            fluteCutPath.reset();
+            fluteCutPath.addCircle(cutX, cutY, scoopRadius, Path.Direction.CW);
+            drumSilhouettePath.op(fluteCutPath, Path.Op.DIFFERENCE);
+        }
+    }
+
+    private void buildExtractorStar() {
+        extractorStarPath.reset();
+        for (int vertex = 0; vertex < RevolverGeometry.CHAMBER_COUNT * 2; vertex++) {
+            double angle = Math.toRadians(-90f + vertex * 30f);
+            float r = (vertex & 1) == 0 ? extractorStarOuterRadius : extractorStarInnerRadius;
+            float x = centerX + (float) Math.cos(angle) * r;
+            float y = centerY + (float) Math.sin(angle) * r;
+            if (vertex == 0) {
+                extractorStarPath.moveTo(x, y);
+            } else {
+                extractorStarPath.lineTo(x, y);
+            }
+        }
+        extractorStarPath.close();
+    }
+
     private void buildDialTicks() {
         dialTicksPath.reset();
-        float inner = radius - 9f * density;
-        float outer = radius - 4f * density;
-        for (int i = 0; i < DIAL_TICK_COUNT; i++) {
-            double angle = (Math.PI * 2.0 * i) / DIAL_TICK_COUNT;
-            double sin = Math.sin(angle);
-            double cos = Math.cos(angle);
-            dialTicksPath.moveTo(centerX + (float) (sin * inner), centerY - (float) (cos * inner));
-            dialTicksPath.lineTo(centerX + (float) (sin * outer), centerY - (float) (cos * outer));
+        lockNotchesPath.reset();
+        float outer = radius - 2.8f * density;
+        float knurlInner = radius - 6.8f * density;
+        float lockNotchInner = radius - 9.4f * density;
+        for (int chamber = 0; chamber < RevolverGeometry.CHAMBER_COUNT; chamber++) {
+            float chamberAngle = -90f + chamber * RevolverPhysics.DEGREES_PER_SECTOR;
+            for (float offset : MACHINING_OFFSETS_DEG) {
+                double angle = Math.toRadians(chamberAngle + offset);
+                float cos = (float) Math.cos(angle);
+                float sin = (float) Math.sin(angle);
+                boolean lockNotch = Math.abs(offset) < 0.01f;
+                float inner = lockNotch ? lockNotchInner : knurlInner;
+                Path path = lockNotch ? lockNotchesPath : dialTicksPath;
+                path.moveTo(centerX + cos * outer, centerY + sin * outer);
+                path.lineTo(centerX + cos * inner, centerY + sin * inner);
+            }
         }
     }
 
@@ -511,16 +591,16 @@ public class RevolverCylinderView extends View {
         canvas.save();
         canvas.rotate(drawAngle, centerX, centerY);
 
-        // Flat matte circular drum with precision perimeter knurl ticks.
-        canvas.drawCircle(centerX, centerY, radius, drumFillPaint);
+        // Flat matte revolver drum: scalloped silhouette, crisp perimeter and machined flats.
+        canvas.drawPath(drumSilhouettePath, drumFillPaint);
         canvas.drawPath(dialTicksPath, dialTickPaint);
-        canvas.drawCircle(centerX, centerY, radius - drumStrokePaint.getStrokeWidth() * 0.5f,
-                drumStrokePaint);
+        canvas.drawPath(lockNotchesPath, lockNotchPaint);
+        canvas.drawPath(drumSilhouettePath, drumStrokePaint);
 
-        // Understated concentric hub and pivot dot.
-        canvas.drawCircle(centerX, centerY, hubRadius, hubFillPaint);
-        canvas.drawCircle(centerX, centerY, hubRadius - hubStrokePaint.getStrokeWidth() * 0.5f,
-                hubStrokePaint);
+        // Six-point notched extractor star rotating over the central ejector pin.
+        canvas.drawPath(extractorStarPath, extractorFillPaint);
+        canvas.drawPath(extractorStarPath, extractorStrokePaint);
+        canvas.drawCircle(centerX, centerY, ejectorPinRadius, ejectorPinPaint);
         canvas.drawCircle(centerX, centerY, pivotRadius, pivotDotPaint);
 
         // Six flat chambers; labels stay upright because each text block counter-rotates.
@@ -554,7 +634,7 @@ public class RevolverCylinderView extends View {
         canvas.drawCircle(0f, 0f, chamberRadius - boreStrokePaint.getStrokeWidth() * 0.5f,
                 boreStrokePaint);
 
-        // Stylized flat cartridge: muted matte brass rim, extractor groove, primer ring.
+        // Flat cartridge head: muted matte brass, extractor groove and a mode-specific primer.
         if (spent) {
             brassPaint.setColor(COLOR_BRASS_FIRED);
         } else if (active) {
@@ -564,13 +644,21 @@ public class RevolverCylinderView extends View {
         }
         canvas.drawCircle(0f, 0f, caseRimRadius, brassPaint);
         canvas.drawCircle(0f, 0f, extractorGrooveRadius, extractorGroovePaint);
+        float primerRadius = liveMode ? livePrimerRadius : blindPrimerRadius;
+        if (liveMode) {
+            primerFillPaint.setColor(COLOR_PRIMER_FILL_LIVE);
+            primerStrokePaint.setColor(COLOR_PRIMER_STROKE_LIVE);
+        } else {
+            primerFillPaint.setColor(COLOR_PRIMER_FILL_BLIND);
+            primerStrokePaint.setColor(COLOR_PRIMER_STROKE_BLIND);
+        }
         canvas.drawCircle(0f, 0f, primerRadius, primerFillPaint);
         canvas.drawCircle(0f, 0f, primerRadius - primerStrokePaint.getStrokeWidth() * 0.5f,
                 primerStrokePaint);
 
         if (!liveMode && spent) {
             // BLIND mode shows the complete physical cartridge head and dark firing-pin dent.
-            canvas.drawCircle(0f, 0f, dentRadius, dentPaint);
+            canvas.drawCircle(0f, 0f, blindDentRadius, dentPaint);
         }
 
         if (active) {
@@ -694,6 +782,7 @@ public class RevolverCylinderView extends View {
                 animateTopChamberPressTo(0f);
             }
             dragging = true;
+            notifyInteractionStarted();
             removeCallbacks(longPressRunnable);
             lastTouchAngle = touchAngle(x, y);
             lastMoveNanos = System.nanoTime();
@@ -705,6 +794,7 @@ public class RevolverCylinderView extends View {
         float dy = y - downY;
         if (!dragging && dx * dx + dy * dy > touchSlop * touchSlop) {
             dragging = true;
+            notifyInteractionStarted();
             removeCallbacks(longPressRunnable);
         }
         if (!dragging) {
@@ -818,6 +908,9 @@ public class RevolverCylinderView extends View {
     }
 
     private void selectChamberByTap(int chamberIndex) {
+        if (chamberIndex != selectedChamberForAngle(angleDeg)) {
+            notifyInteractionStarted();
+        }
         float target = RevolverPhysics.targetAngleForChamber(angleDeg, chamberIndex);
         float delta = Math.abs(target - angleDeg);
         if (delta < 0.5f) {
@@ -975,6 +1068,12 @@ public class RevolverCylinderView extends View {
             if (listener != null) {
                 listener.onTick();
             }
+        }
+    }
+
+    private void notifyInteractionStarted() {
+        if (listener != null) {
+            listener.onCylinderInteractionStarted();
         }
     }
 
