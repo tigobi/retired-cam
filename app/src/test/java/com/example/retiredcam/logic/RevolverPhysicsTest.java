@@ -116,6 +116,20 @@ public class RevolverPhysicsTest {
     }
 
     @Test
+    public void uprightLabelCounterRotationCancelsAnyCylinderAngle() {
+        assertEquals(0f, RevolverPhysics.uprightLabelRotationDeg(0f), EPS);
+        assertEquals(-60f, RevolverPhysics.uprightLabelRotationDeg(60f), EPS);
+        assertEquals(-300f, RevolverPhysics.uprightLabelRotationDeg(300f), EPS);
+        assertEquals(-330f, RevolverPhysics.uprightLabelRotationDeg(-30f), EPS);
+        float[] angles = {-725f, -90f, 0f, 37.5f, 180f, 359.9f, 780f};
+        for (float angle : angles) {
+            float normalized = RevolverPhysics.normalizeAngle(angle);
+            float upright = RevolverPhysics.uprightLabelRotationDeg(normalized);
+            assertEquals(0f, RevolverPhysics.normalizeAngle(normalized + upright), 0.001f);
+        }
+    }
+
+    @Test
     public void chamberDirectionsAndNearestIndexFollowCylinderRotation() {
         assertEquals(0f, RevolverPhysics.chamberDirectionDeg(0f, 0), EPS);
         assertEquals(300f, RevolverPhysics.chamberDirectionDeg(0f, 1), EPS);
