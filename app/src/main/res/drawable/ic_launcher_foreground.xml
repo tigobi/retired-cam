@@ -1,39 +1,231 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Retro point-and-shoot body, kept inside the adaptive-icon safe zone. -->
+
+    <!-- Soft cast shadow keeps the gunmetal cylinder grounded inside the adaptive safe zone. -->
     <path
-        android:fillColor="#F2F2F2"
-        android:pathData="M41,34 H61 Q64,34 66,37 L69,41 H39 L41,34 Z" />
+        android:fillColor="#77000000"
+        android:pathData="M54,28.5 A28,28 0 1 1 54,84.5 A28,28 0 1 1 54,28.5 Z" />
+
+    <!-- Machined gunmetal body with radial vignette. -->
+    <path android:pathData="M54,26 A28,28 0 1 1 54,82 A28,28 0 1 1 54,26 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="45"
+                android:centerY="43"
+                android:gradientRadius="42"
+                android:type="radial">
+                <item
+                    android:color="#9AA6B4"
+                    android:offset="0.0" />
+                <item
+                    android:color="#5B6570"
+                    android:offset="0.30" />
+                <item
+                    android:color="#2B3037"
+                    android:offset="0.66" />
+                <item
+                    android:color="#0B0D0F"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Six concave perimeter flutes: dark scallops at 30, 90, 150, 210, 270, 330 degrees. -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="30">
+        <path
+            android:fillColor="#0C0D0F"
+            android:pathData="M54,23.8 A3.6,7.8 0 1 1 54,39.4 A3.6,7.8 0 1 1 54,23.8 Z" />
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M54,24.4 A3.2,7.2 0 0 1 54,38.8"
+            android:strokeColor="#66717D"
+            android:strokeWidth="0.7" />
+    </group>
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="90">
+        <path
+            android:fillColor="#0C0D0F"
+            android:pathData="M54,23.8 A3.6,7.8 0 1 1 54,39.4 A3.6,7.8 0 1 1 54,23.8 Z" />
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M54,24.4 A3.2,7.2 0 0 1 54,38.8"
+            android:strokeColor="#66717D"
+            android:strokeWidth="0.7" />
+    </group>
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="150">
+        <path
+            android:fillColor="#0C0D0F"
+            android:pathData="M54,23.8 A3.6,7.8 0 1 1 54,39.4 A3.6,7.8 0 1 1 54,23.8 Z" />
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M54,24.4 A3.2,7.2 0 0 1 54,38.8"
+            android:strokeColor="#66717D"
+            android:strokeWidth="0.7" />
+    </group>
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="210">
+        <path
+            android:fillColor="#0C0D0F"
+            android:pathData="M54,23.8 A3.6,7.8 0 1 1 54,39.4 A3.6,7.8 0 1 1 54,23.8 Z" />
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M54,24.4 A3.2,7.2 0 0 1 54,38.8"
+            android:strokeColor="#66717D"
+            android:strokeWidth="0.7" />
+    </group>
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="270">
+        <path
+            android:fillColor="#0C0D0F"
+            android:pathData="M54,23.8 A3.6,7.8 0 1 1 54,39.4 A3.6,7.8 0 1 1 54,23.8 Z" />
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M54,24.4 A3.2,7.2 0 0 1 54,38.8"
+            android:strokeColor="#66717D"
+            android:strokeWidth="0.7" />
+    </group>
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="330">
+        <path
+            android:fillColor="#0C0D0F"
+            android:pathData="M54,23.8 A3.6,7.8 0 1 1 54,39.4 A3.6,7.8 0 1 1 54,23.8 Z" />
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M54,24.4 A3.2,7.2 0 0 1 54,38.8"
+            android:strokeColor="#66717D"
+            android:strokeWidth="0.7" />
+    </group>
+
+    <!-- Beveled rim highlights. -->
     <path
-        android:fillColor="#FF6B00"
-        android:pathData="M49,34 H57 V36.5 H49 Z" />
+        android:fillColor="#00000000"
+        android:pathData="M54,27.1 A26.9,26.9 0 1 1 53.99,27.1 Z"
+        android:strokeColor="#99A8B7C5"
+        android:strokeWidth="0.9" />
     <path
-        android:fillColor="#F2F2F2"
-        android:pathData="M31,41 Q27,41 27,45 V70 Q27,74 31,74 H77 Q81,74 81,70 V45 Q81,41 77,41 Z" />
-    <!-- Viewfinder and flash window. -->
+        android:fillColor="#00000000"
+        android:pathData="M54,31.5 A22.5,22.5 0 1 1 53.99,31.5 Z"
+        android:strokeColor="#4414171B"
+        android:strokeWidth="0.8" />
+
+    <!-- Six recessed chambers with brass cartridge heads and silver primers. -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="0">
+        <path android:fillColor="#08090B" android:pathData="M54,33.0 A6.0,6.0 0 1 1 54,45.0 A6.0,6.0 0 1 1 54,33.0 Z" />
+        <path android:fillColor="#B5945B" android:pathData="M54,34.4 A4.6,4.6 0 1 1 54,43.6 A4.6,4.6 0 1 1 54,34.4 Z" />
+        <path android:fillColor="#D9BB7B" android:pathData="M54,35.2 A3.8,3.8 0 1 1 54,42.8 A3.8,3.8 0 1 1 54,35.2 Z" />
+        <path android:fillColor="#D7D1C6" android:pathData="M54,37.3 A1.7,1.7 0 1 1 54,40.7 A1.7,1.7 0 1 1 54,37.3 Z" />
+    </group>
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="60">
+        <path android:fillColor="#08090B" android:pathData="M54,33.0 A6.0,6.0 0 1 1 54,45.0 A6.0,6.0 0 1 1 54,33.0 Z" />
+        <path android:fillColor="#B5945B" android:pathData="M54,34.4 A4.6,4.6 0 1 1 54,43.6 A4.6,4.6 0 1 1 54,34.4 Z" />
+        <path android:fillColor="#D9BB7B" android:pathData="M54,35.2 A3.8,3.8 0 1 1 54,42.8 A3.8,3.8 0 1 1 54,35.2 Z" />
+        <path android:fillColor="#D7D1C6" android:pathData="M54,37.3 A1.7,1.7 0 1 1 54,40.7 A1.7,1.7 0 1 1 54,37.3 Z" />
+    </group>
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="120">
+        <path android:fillColor="#08090B" android:pathData="M54,33.0 A6.0,6.0 0 1 1 54,45.0 A6.0,6.0 0 1 1 54,33.0 Z" />
+        <path android:fillColor="#B5945B" android:pathData="M54,34.4 A4.6,4.6 0 1 1 54,43.6 A4.6,4.6 0 1 1 54,34.4 Z" />
+        <path android:fillColor="#D9BB7B" android:pathData="M54,35.2 A3.8,3.8 0 1 1 54,42.8 A3.8,3.8 0 1 1 54,35.2 Z" />
+        <path android:fillColor="#D7D1C6" android:pathData="M54,37.3 A1.7,1.7 0 1 1 54,40.7 A1.7,1.7 0 1 1 54,37.3 Z" />
+    </group>
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="180">
+        <path android:fillColor="#08090B" android:pathData="M54,33.0 A6.0,6.0 0 1 1 54,45.0 A6.0,6.0 0 1 1 54,33.0 Z" />
+        <path android:fillColor="#B5945B" android:pathData="M54,34.4 A4.6,4.6 0 1 1 54,43.6 A4.6,4.6 0 1 1 54,34.4 Z" />
+        <path android:fillColor="#D9BB7B" android:pathData="M54,35.2 A3.8,3.8 0 1 1 54,42.8 A3.8,3.8 0 1 1 54,35.2 Z" />
+        <path android:fillColor="#D7D1C6" android:pathData="M54,37.3 A1.7,1.7 0 1 1 54,40.7 A1.7,1.7 0 1 1 54,37.3 Z" />
+    </group>
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="240">
+        <path android:fillColor="#08090B" android:pathData="M54,33.0 A6.0,6.0 0 1 1 54,45.0 A6.0,6.0 0 1 1 54,33.0 Z" />
+        <path android:fillColor="#B5945B" android:pathData="M54,34.4 A4.6,4.6 0 1 1 54,43.6 A4.6,4.6 0 1 1 54,34.4 Z" />
+        <path android:fillColor="#D9BB7B" android:pathData="M54,35.2 A3.8,3.8 0 1 1 54,42.8 A3.8,3.8 0 1 1 54,35.2 Z" />
+        <path android:fillColor="#D7D1C6" android:pathData="M54,37.3 A1.7,1.7 0 1 1 54,40.7 A1.7,1.7 0 1 1 54,37.3 Z" />
+    </group>
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="300">
+        <path android:fillColor="#08090B" android:pathData="M54,33.0 A6.0,6.0 0 1 1 54,45.0 A6.0,6.0 0 1 1 54,33.0 Z" />
+        <path android:fillColor="#B5945B" android:pathData="M54,34.4 A4.6,4.6 0 1 1 54,43.6 A4.6,4.6 0 1 1 54,34.4 Z" />
+        <path android:fillColor="#D9BB7B" android:pathData="M54,35.2 A3.8,3.8 0 1 1 54,42.8 A3.8,3.8 0 1 1 54,35.2 Z" />
+        <path android:fillColor="#D7D1C6" android:pathData="M54,37.3 A1.7,1.7 0 1 1 54,40.7 A1.7,1.7 0 1 1 54,37.3 Z" />
+    </group>
+
+    <!-- Steel shutter collar. -->
+    <path android:pathData="M54,43.8 A10.2,10.2 0 1 1 54,64.2 A10.2,10.2 0 1 1 54,43.8 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="50"
+                android:centerY="49"
+                android:gradientRadius="17"
+                android:type="radial">
+                <item android:color="#C5D0DD" android:offset="0.0" />
+                <item android:color="#65717E" android:offset="0.42" />
+                <item android:color="#20242A" android:offset="0.78" />
+                <item android:color="#070809" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
     <path
-        android:fillColor="#333333"
-        android:pathData="M33,46 H40 V49 H33 Z" />
+        android:fillColor="#00000000"
+        android:pathData="M54,44.4 A9.6,9.6 0 1 1 53.99,44.4 Z"
+        android:strokeColor="#8FA0B0"
+        android:strokeWidth="0.75" />
+
+    <!-- Dark recessed seat and bright anodized red-orange shutter core. -->
     <path
-        android:fillColor="#FF6B00"
-        android:pathData="M68,46 H75 V49 H68 Z" />
-    <!-- Lens: dark metal barrel, orange ring, glowing core. -->
+        android:fillColor="#090A0C"
+        android:pathData="M54,45.2 A8.8,8.8 0 1 1 54,62.8 A8.8,8.8 0 1 1 54,45.2 Z" />
+    <path android:pathData="M54,46.4 A7.6,7.6 0 1 1 54,61.6 A7.6,7.6 0 1 1 54,46.4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="51.2"
+                android:centerY="50.2"
+                android:gradientRadius="12.5"
+                android:type="radial">
+                <item android:color="#FF9A66" android:offset="0.0" />
+                <item android:color="#FF5722" android:offset="0.34" />
+                <item android:color="#E03C1F" android:offset="0.64" />
+                <item android:color="#9E240F" android:offset="0.86" />
+                <item android:color="#5C1007" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
     <path
-        android:fillColor="#1C1C1C"
-        android:strokeColor="#FF6B00"
-        android:strokeWidth="2.4"
-        android:pathData="M54,45.5 A12.5,12.5 0 1 1 54,70.5 A12.5,12.5 0 1 1 54,45.5 Z" />
-    <path
-        android:fillColor="#FF6B00"
-        android:pathData="M54,51 A7,7 0 1 1 54,65 A7,7 0 1 1 54,51 Z" />
-    <path
-        android:fillColor="#0E0E0E"
-        android:pathData="M54,54.5 A3.5,3.5 0 1 1 54,61.5 A3.5,3.5 0 1 1 54,54.5 Z" />
-    <path
-        android:fillColor="#66F2F2F2"
-        android:pathData="M51.8,53.2 A1.9,1.9 0 1 1 51.8,57 A1.9,1.9 0 1 1 51.8,53.2 Z" />
+        android:fillColor="#00000000"
+        android:pathData="M54,47.0 A7.0,7.0 0 1 1 53.99,47.0 Z"
+        android:strokeColor="#55FFE0CC"
+        android:strokeWidth="0.6" />
 </vector>

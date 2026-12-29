@@ -11,6 +11,7 @@ public final class ChamberManager {
     public static final int CHAMBER_COUNT = 6;
 
     private final FilmStyle[] chambers = new FilmStyle[CHAMBER_COUNT];
+    private final boolean[] spentPrimers = new boolean[CHAMBER_COUNT];
     private int currentIndex;
 
     public ChamberManager() {
@@ -19,6 +20,37 @@ public final class ChamberManager {
 
     public FilmStyle getCurrentStyle() {
         return chambers[currentIndex];
+    }
+
+    /**
+     * Marks the chamber currently under the firing pin as fired since the last reload.
+     */
+    public void markCurrentSpent() {
+        spentPrimers[currentIndex] = true;
+    }
+
+    public boolean isChamberSpent(int index) {
+        checkIndex(index);
+        return spentPrimers[index];
+    }
+
+    public int getSpentCount() {
+        int count = 0;
+        for (boolean spent : spentPrimers) {
+            if (spent) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Reload replaces all six cartridges, so every primer is fresh again.
+     */
+    public void resetPrimers() {
+        for (int i = 0; i < spentPrimers.length; i++) {
+            spentPrimers[i] = false;
+        }
     }
 
     public int getCurrentIndex() {
@@ -60,12 +92,14 @@ public final class ChamberManager {
             chambers[j] = swap;
         }
         currentIndex = 0;
+        resetPrimers();
     }
 
     private void resetToCanonicalOrder() {
         FilmStyle[] styles = FilmStyle.values();
         System.arraycopy(styles, 0, chambers, 0, Math.min(styles.length, CHAMBER_COUNT));
         currentIndex = 0;
+        resetPrimers();
     }
 
     private static void checkIndex(int index) {
