@@ -5,21 +5,61 @@
     android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:clipChildren="true"
+    android:clipToPadding="true"
     tools:context=".ui.MainActivity">
 
+    <!-- Compact five-slot top bar; bottom of the screen belongs entirely to the hero cylinder. -->
     <LinearLayout
         android:id="@+id/topBar"
         android:layout_width="0dp"
-        android:layout_height="72dp"
+        android:layout_height="64dp"
         android:background="@drawable/bg_panel"
         android:baselineAligned="false"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="8dp"
-        android:paddingEnd="8dp"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
+
+        <FrameLayout
+            android:id="@+id/thumbnailContainer"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginEnd="2dp">
+
+            <ImageView
+                android:id="@+id/thumbnailButton"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_thumb_frame"
+                android:clickable="true"
+                android:contentDescription="@string/cd_thumbnail_placeholder"
+                android:focusable="true"
+                android:padding="3dp"
+                android:scaleType="centerCrop"
+                android:src="@drawable/ic_photo_placeholder" />
+
+            <TextView
+                android:id="@+id/rollCounterBadge"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@color/surface"
+                android:clickable="false"
+                android:focusable="false"
+                android:fontFamily="monospace"
+                android:gravity="center"
+                android:importantForAccessibility="no"
+                android:includeFontPadding="false"
+                android:letterSpacing="0.02"
+                android:text="@string/roll_initial"
+                android:textColor="@color/accent"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </FrameLayout>
 
         <LinearLayout
             android:layout_width="0dp"
@@ -41,10 +81,16 @@
 
             <TextView
                 android:id="@+id/flashLabel"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
                 android:fontFamily="monospace"
-                android:letterSpacing="0.06"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:letterSpacing="0.04"
+                android:maxLines="1"
+                android:paddingStart="1dp"
+                android:paddingEnd="1dp"
                 android:text="@string/flash_off"
                 android:textColor="@color/fg_muted"
                 android:textSize="11sp" />
@@ -70,10 +116,16 @@
 
             <TextView
                 android:id="@+id/lensLabel"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
                 android:fontFamily="monospace"
-                android:letterSpacing="0.06"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:letterSpacing="0.04"
+                android:maxLines="1"
+                android:paddingStart="1dp"
+                android:paddingEnd="1dp"
                 android:text="@string/lens_rear"
                 android:textColor="@color/fg_muted"
                 android:textSize="11sp" />
@@ -98,10 +150,14 @@
                 app:tint="@color/fg" />
 
             <TextView
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
                 android:fontFamily="monospace"
-                android:letterSpacing="0.06"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:letterSpacing="0.04"
+                android:maxLines="1"
                 android:text="@string/reload_label"
                 android:textColor="@color/fg_muted"
                 android:textSize="11sp" />
@@ -129,15 +185,22 @@
         </LinearLayout>
     </LinearLayout>
 
+    <!-- Dynamic horizontal guide set from the hero cylinder width so the preview never overlaps it. -->
+    <androidx.constraintlayout.widget.Guideline
+        android:id="@+id/heroGuide"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        app:layout_constraintGuide_end="246dp" />
+
     <com.example.retiredcam.ui.PreviewFrameLayout
         android:id="@+id/previewFrame"
         android:layout_width="0dp"
         android:layout_height="0dp"
         android:layout_marginStart="12dp"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="8dp"
         android:layout_marginEnd="12dp"
-        android:layout_marginBottom="10dp"
-        app:layout_constraintBottom_toTopOf="@id/bottomBar"
+        app:layout_constraintBottom_toTopOf="@id/heroGuide"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/topBar">
@@ -237,12 +300,23 @@
                 android:textStyle="bold"
                 android:visibility="gone" />
 
-            <LinearLayout
+            <TextView
+                android:id="@+id/peekToggleButton"
+                style="@style/HudPeekPill"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="bottom|start"
                 android:layout_marginStart="12dp"
                 android:layout_marginBottom="12dp"
+                android:contentDescription="@string/cd_toggle_peek"
+                android:text="@string/peek_blind" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|start"
+                android:layout_marginStart="12dp"
+                android:layout_marginBottom="54dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -385,75 +459,14 @@
         </LinearLayout>
     </com.example.retiredcam.ui.PreviewFrameLayout>
 
-    <androidx.constraintlayout.widget.ConstraintLayout
-        android:id="@+id/bottomBar"
+    <!-- Edge-to-edge hero cylinder, clipped cleanly by the root's padded bottom edge. -->
+    <com.example.retiredcam.ui.RevolverCylinderView
+        android:id="@+id/revolverView"
         android:layout_width="0dp"
-        android:layout_height="136dp"
-        android:background="@drawable/bg_panel"
-        android:elevation="4dp"
+        android:layout_height="wrap_content"
+        android:contentDescription="@string/cd_cylinder"
         app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintDimensionRatio="1:1"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent">
-
-        <ImageView
-            android:id="@+id/thumbnailButton"
-            android:layout_width="68dp"
-            android:layout_height="68dp"
-            android:layout_marginStart="20dp"
-            android:background="@drawable/bg_thumb_frame"
-            android:clickable="true"
-            android:contentDescription="@string/cd_thumbnail_placeholder"
-            android:focusable="true"
-            android:padding="5dp"
-            android:scaleType="centerCrop"
-            android:src="@drawable/ic_photo_placeholder"
-            app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="parent" />
-
-        <TextView
-            android:id="@+id/rollCounterBadge"
-            android:layout_width="0dp"
-            android:layout_height="0dp"
-            android:background="@color/surface"
-            android:clickable="false"
-            android:focusable="false"
-            android:fontFamily="monospace"
-            android:gravity="center"
-            android:importantForAccessibility="no"
-            android:includeFontPadding="false"
-            android:letterSpacing="0.04"
-            android:text="@string/roll_initial"
-            android:textColor="@color/accent"
-            android:textSize="12sp"
-            android:textStyle="bold"
-            android:visibility="gone"
-            app:layout_constraintBottom_toBottomOf="@id/thumbnailButton"
-            app:layout_constraintEnd_toEndOf="@id/thumbnailButton"
-            app:layout_constraintStart_toStartOf="@id/thumbnailButton"
-            app:layout_constraintTop_toTopOf="@id/thumbnailButton" />
-
-        <ImageButton
-            android:id="@+id/shutterButton"
-            android:layout_width="78dp"
-            android:layout_height="78dp"
-            android:background="@drawable/bg_shutter"
-            android:contentDescription="@string/cd_shutter"
-            android:foreground="?attr/selectableItemBackgroundBorderless"
-            android:padding="0dp"
-            app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="parent" />
-
-        <com.example.retiredcam.ui.RevolverCylinderView
-            android:id="@+id/revolverView"
-            android:layout_width="108dp"
-            android:layout_height="108dp"
-            android:layout_marginEnd="10dp"
-            android:contentDescription="@string/cd_cylinder"
-            app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintTop_toTopOf="parent" />
-    </androidx.constraintlayout.widget.ConstraintLayout>
+        app:layout_constraintStart_toStartOf="parent" />
 </androidx.constraintlayout.widget.ConstraintLayout>

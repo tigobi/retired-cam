@@ -52,6 +52,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider;
 import androidx.camera.view.PreviewView;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
+import androidx.constraintlayout.widget.ConstraintLayout;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.lifecycle.LiveData;
@@ -87,6 +88,8 @@ public class MainActivity extends AppCompatActivity {
     private static final String STATE_PREFS = "retired_camera_state";
     private static final String KEY_FRAME_COUNTER = "frame_counter";
     private static final String KEY_ROLL_MODE = "roll_mode";
+    private static final float HERO_VISIBLE_FRACTION = 0.66f;
+    private static final float HERO_GUIDE_GAP_DP = 8f;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Random random = new Random();
@@ -101,7 +104,6 @@ public class MainActivity extends AppCompatActivity {
     private ImageButton flashButton;
     private ImageButton lensButton;
     private ImageButton reloadButton;
-    private ImageButton shutterButton;
     private ImageView thumbnailButton;
     private TextView flashLabel;
     private TextView lensLabel;
@@ -114,6 +116,7 @@ public class MainActivity extends AppCompatActivity {
     private TextView zoomButton;
     private TextView modeToggleButton;
     private TextView developButton;
+    private TextView peekToggleButton;
     private TextView rollCounterBadge;
     private FocusReticleView focusReticleView;
     private RevolverCylinderView revolverView;
@@ -242,7 +245,6 @@ public class MainActivity extends AppCompatActivity {
         flashButton = findViewById(R.id.flashButton);
         lensButton = findViewById(R.id.lensButton);
         reloadButton = findViewById(R.id.reloadButton);
-        shutterButton = findViewById(R.id.shutterButton);
         thumbnailButton = findViewById(R.id.thumbnailButton);
         flashLabel = findViewById(R.id.flashLabel);
         lensLabel = findViewById(R.id.lensLabel);
@@ -255,6 +257,7 @@ public class MainActivity extends AppCompatActivity {
         zoomButton = findViewById(R.id.zoomButton);
         modeToggleButton = findViewById(R.id.modeToggleButton);
         developButton = findViewById(R.id.developButton);
+        peekToggleButton = findViewById(R.id.peekToggleButton);
         rollCounterBadge = findViewById(R.id.rollCounterBadge);
         focusReticleView = findViewById(R.id.focusReticleView);
         revolverView = findViewById(R.id.revolverView);
@@ -276,7 +279,6 @@ public class MainActivity extends AppCompatActivity {
         flashButton.setOnClickListener(v -> cycleFlashMode());
         lensButton.setOnClickListener(v -> toggleLens());
         reloadButton.setOnClickListener(v -> requestReload());
-        shutterButton.setOnClickListener(v -> onShutterPressed());
         thumbnailButton.setOnClickListener(v -> openGallery());
         permissionAction.setOnClickListener(v -> onPermissionActionClicked());
         evMinusButton.setOnClickListener(v -> adjustExposure(-1));
@@ -285,6 +287,15 @@ public class MainActivity extends AppCompatActivity {
         focusReticleView.setOnFocusTapListener(this::handleTapToFocus);
         modeToggleButton.setOnClickListener(v -> toggleShootingMode());
         developButton.setOnClickListener(v -> developRoll(false));
+        peekToggleButton.setOnClickListener(v -> {
+            revolverView.togglePeekMode();
+            updatePeekUi();
+        });
+
+        revolverView.setChamberStyles(chamberManager.getChambers());
+        revolverView.setPeekMode(false);
+        updatePeekUi();
+        configureHeroCylinderLayout();
 
         revolverView.setOnCylinderListener(new RevolverCylinderView.OnCylinderListener() {
             @Override
@@ -301,7 +312,41 @@ public class MainActivity extends AppCompatActivity {
             public void onReloadRequested() {
                 requestReload();
             }
+
+            @Override
+            public void onShutterRequested() {
+                onShutterPressed();
+            }
         });
+    }
+
+    private void configureHeroCylinderLayout() {
+        final View heroGuide = findViewById(R.id.heroGuide);
+        final float gapPx = HERO_GUIDE_GAP_DP * getResources().getDisplayMetrics().density;
+        revolverView.addOnLayoutChangeListener((view, left, top, right, bottom,
+                                                 oldLeft, oldTop, oldRight, oldBottom) -> {
+            int width = right - left;
+            if (width <= 0) {
+                return;
+            }
+            float translationY = width * (1f - HERO_VISIBLE_FRACTION);
+            if (Math.abs(view.getTranslationY() - translationY) > 0.5f) {
+                view.setTranslationY(translationY);
+            }
+            int guideEnd = Math.round(width * HERO_VISIBLE_FRACTION + gapPx);
+            ConstraintLayout.LayoutParams params =
+                    (ConstraintLayout.LayoutParams) heroGuide.getLayoutParams();
+            if (params.guideEnd != guideEnd) {
+                params.guideEnd = guideEnd;
+                heroGuide.setLayoutParams(params);
+            }
+        });
+    }
+
+    private void updatePeekUi() {
+        boolean peek = revolverView.isPeekMode();
+        peekToggleButton.setText(peek ? R.string.peek_peek : R.string.peek_blind);
+        peekToggleButton.setTextColor(getColor(peek ? R.color.accent : R.color.fg_muted));
     }
 
     private boolean hasCameraPermission() {
@@ -720,7 +765,7 @@ public class MainActivity extends AppCompatActivity {
     private void updateShutterEnabled() {
         boolean canShoot = hasCameraPermission() && cameraBound && !isCapturing
                 && !permissionPanelVisible && !rollExportInProgress;
-        shutterButton.setEnabled(canShoot);
+        revolverView.setShutterEnabled(canShoot);
     }
 
     private void onShutterPressed() {
@@ -739,6 +784,8 @@ public class MainActivity extends AppCompatActivity {
 
         int selectedChamber = revolverView.settleNow();
         chamberManager.setChamber(selectedChamber);
+        chamberManager.markCurrentSpent();
+        revolverView.markChamberSpent(selectedChamber);
         final FilmStyle capturedStyle = chamberManager.getCurrentStyle();
         final boolean mirror = lensFacing == CameraSelector.LENS_FACING_FRONT;
         final boolean intoRoll = rollMode;
@@ -773,7 +820,6 @@ public class MainActivity extends AppCompatActivity {
 
     private void playShutterFeedback() {
         soundHelper.playShutter();
-        shutterButton.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         shutterFlash.animate().cancel();
         shutterFlash.setAlpha(0f);
         shutterFlash.animate()
@@ -994,6 +1040,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         chamberManager.shuffle(random);
+        revolverView.setChamberStyles(chamberManager.getChambers());
         revolverView.spinReload();
         soundHelper.playReload();
     }

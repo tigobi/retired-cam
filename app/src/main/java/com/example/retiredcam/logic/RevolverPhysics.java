@@ -74,4 +74,69 @@ public final class RevolverPhysics {
         }
         return (float) (velocityDegPerSec * Math.exp(-frictionPerSecond * (double) dtSeconds));
     }
+
+    /**
+     * Direction of a physical chamber in view space, measured clockwise from 12 o'clock.
+     */
+    public static float chamberDirectionDeg(float cylinderAngleDeg, int chamberIndex) {
+        checkChamberIndex(chamberIndex);
+        return normalizeAngle(cylinderAngleDeg - chamberIndex * DEGREES_PER_SECTOR);
+    }
+
+    /**
+     * Nearest physical chamber to a direction measured clockwise from 12 o'clock.
+     */
+    public static int nearestChamberIndex(float cylinderAngleDeg, float bearingFromTopClockwiseDeg) {
+        double sectors = (cylinderAngleDeg - bearingFromTopClockwiseDeg) / (double) DEGREES_PER_SECTOR;
+        return (int) Math.floorMod(Math.round(sectors), (long) SECTOR_COUNT);
+    }
+
+    /**
+     * Hit-tests a viewfinder touch (dx right, dy down from the cylinder center) against the six
+     * visible cartridge chambers. Returns 0..5 or -1 when the touch misses every chamber.
+     */
+    public static int hitTestChamber(float cylinderAngleDeg, float dx, float dy,
+                                     float orbitRadius, float chamberRadius) {
+        if (orbitRadius <= 0f || chamberRadius <= 0f) {
+            return -1;
+        }
+        double hitRadius = chamberRadius * 1.22;
+        double hitRadiusSquared = hitRadius * hitRadius;
+        for (int index = 0; index < SECTOR_COUNT; index++) {
+            double angle = Math.toRadians(chamberDirectionDeg(cylinderAngleDeg, index));
+            double centerX = Math.sin(angle) * orbitRadius;
+            double centerY = -Math.cos(angle) * orbitRadius;
+            double ox = dx - centerX;
+            double oy = dy - centerY;
+            if (ox * ox + oy * oy <= hitRadiusSquared) {
+                return index;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * Nearest equivalent target angle that brings the requested physical chamber to 12 o'clock.
+     * The returned angle stays close to the current continuous angle so the view takes the
+     * shortest mechanical path instead of unwinding accumulated turns.
+     */
+    public static float targetAngleForChamber(float currentAngleDeg, int chamberIndex) {
+        checkChamberIndex(chamberIndex);
+        float desired = normalizeAngle(chamberIndex * DEGREES_PER_SECTOR);
+        float currentNormalized = normalizeAngle(currentAngleDeg);
+        float delta = desired - currentNormalized;
+        delta %= FULL_TURN_DEGREES;
+        if (delta > 180f) {
+            delta -= FULL_TURN_DEGREES;
+        } else if (delta < -180f) {
+            delta += FULL_TURN_DEGREES;
+        }
+        return currentAngleDeg + delta;
+    }
+
+    private static void checkChamberIndex(int chamberIndex) {
+        if (chamberIndex < 0 || chamberIndex >= SECTOR_COUNT) {
+            throw new IllegalArgumentException("Chamber index must be in [0, 5]: " + chamberIndex);
+        }
+    }
 }

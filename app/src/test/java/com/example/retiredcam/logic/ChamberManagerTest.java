@@ -2,6 +2,7 @@ package com.example.retiredcam.logic;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -93,6 +94,45 @@ public class ChamberManagerTest {
             }
         }
         assertTrue(sawDifferentLayout);
+    }
+
+    @Test
+    public void spentPrimersTrackFiredChambersAndResetOnlyOnReload() {
+        ChamberManager manager = new ChamberManager();
+        assertEquals(0, manager.getSpentCount());
+        for (int i = 0; i < ChamberManager.CHAMBER_COUNT; i++) {
+            assertFalse(manager.isChamberSpent(i));
+        }
+
+        manager.setChamber(2);
+        manager.markCurrentSpent();
+        assertEquals(1, manager.getSpentCount());
+        assertTrue(manager.isChamberSpent(2));
+        assertFalse(manager.isChamberSpent(1));
+
+        FilmStyle next = manager.advance();
+        assertEquals(FilmStyle.HARD_BW, next);
+        manager.markCurrentSpent();
+        assertEquals(2, manager.getSpentCount());
+        assertTrue(manager.isChamberSpent(3));
+
+        // Selecting or spinning a different chamber never makes a spent primer fresh again.
+        manager.setChamber(2);
+        manager.markCurrentSpent();
+        assertEquals(2, manager.getSpentCount());
+
+        manager.shuffle(new Random(7L));
+        assertEquals(0, manager.getSpentCount());
+        for (int i = 0; i < ChamberManager.CHAMBER_COUNT; i++) {
+            assertFalse(manager.isChamberSpent(i));
+        }
+
+        manager.setChamber(5);
+        manager.markCurrentSpent();
+        manager.resetPrimers();
+        assertEquals(0, manager.getSpentCount());
+        assertFalse(manager.isChamberSpent(5));
+        assertThrows(IllegalArgumentException.class, () -> manager.isChamberSpent(6));
     }
 
     @Test

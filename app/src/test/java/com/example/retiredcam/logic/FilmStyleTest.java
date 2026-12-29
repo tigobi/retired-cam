@@ -21,4 +21,14 @@ public class FilmStyleTest {
         assertEquals("LOMO CROSS", FilmStyle.LOMO_CROSS.getDisplayLabel());
         assertEquals("DEFECT: DOUBLE EXP", FilmStyle.DOUBLE_EXPOSURE.getDisplayLabel());
     }
+
+    @Test
+    public void headstampCodesIdentifyEachStyleForPeekMode() {
+        assertEquals("'05", FilmStyle.CCD_2005.getHeadstampCode());
+        assertEquals("AU", FilmStyle.WARM_FILM.getHeadstampCode());
+        assertEquals("CN", FilmStyle.COLD_NIGHT.getHeadstampCode());
+        assertEquals("BW", FilmStyle.HARD_BW.getHeadstampCode());
+        assertEquals("LM", FilmStyle.LOMO_CROSS.getHeadstampCode());
+        assertEquals("2\u00D7", FilmStyle.DOUBLE_EXPOSURE.getHeadstampCode());
+    }
 }

@@ -11,11 +11,10 @@
     <string name="cd_flash">Cycle flash mode</string>
     <string name="cd_lens">Switch camera lens</string>
     <string name="cd_reload">Shuffle chambers and spin cylinder</string>
-    <string name="cd_shutter">Take photo</string>
     <string name="cd_gallery">Open last captured photo</string>
     <string name="cd_preview">Camera viewfinder</string>
     <string name="cd_thumbnail_placeholder">No photo captured yet</string>
-    <string name="cd_cylinder">Revolver cylinder. Swipe to spin, long press to reload.</string>
+    <string name="cd_cylinder">Revolver cylinder with shutter hub. Tap the hub to shoot, swipe to spin, tap a chamber to select, long press to reload.</string>
 
     <string name="permission_title">VIEWFINDER OFFLINE</string>
     <string name="permission_message">Camera access is blocked. Grant permission to spin the cylinder and shoot.</string>
@@ -80,6 +79,9 @@
 
     <string name="hud_mode_roll">ROLL 12</string>
     <string name="cd_toggle_mode">Toggle Instant or Roll 12 shooting mode</string>
+    <string name="peek_blind">BLIND</string>
+    <string name="peek_peek">PEEK</string>
+    <string name="cd_toggle_peek">Toggle blind or peek cartridge headstamp codes</string>
     <string name="develop_action">DEVELOP</string>
     <string name="roll_initial">00/12</string>
     <string name="roll_counter_format">%1$02d/12</string>
