@@ -743,6 +743,9 @@ public class MainActivity extends AppCompatActivity {
         final boolean mirror = lensFacing == CameraSelector.LENS_FACING_FRONT;
         final boolean intoRoll = rollMode;
         final long captureTimeMillis = System.currentTimeMillis();
+        if (intoRoll) {
+            hideStyleBadgeImmediately();
+        }
 
         isCapturing = true;
         playShutterFeedback();
@@ -924,6 +927,19 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void hideStyleBadgeImmediately() {
+        badgeToken++;
+        if (pendingBadgeHide != null) {
+            mainHandler.removeCallbacks(pendingBadgeHide);
+            pendingBadgeHide = null;
+        }
+        if (styleBadge != null) {
+            styleBadge.animate().cancel();
+            styleBadge.setAlpha(0f);
+            styleBadge.setVisibility(View.INVISIBLE);
+        }
+    }
+
     private void showStyleBadge(FilmStyle style) {
         final int token = ++badgeToken;
         if (pendingBadgeHide != null) {
@@ -988,6 +1004,10 @@ public class MainActivity extends AppCompatActivity {
         }
         rollMode = !rollMode;
         statePrefs.edit().putBoolean(KEY_ROLL_MODE, rollMode).apply();
+        if (rollMode) {
+            // Entering blind mode must never leave a previously revealed style on screen.
+            hideStyleBadgeImmediately();
+        }
         rollCount = rollStore.count();
         updateModeUi();
         updateShutterEnabled();
@@ -1071,7 +1091,8 @@ public class MainActivity extends AppCompatActivity {
         updateModeUi();
         updateShutterEnabled();
         if (exportedCount > 0) {
-            Toast.makeText(this, getString(R.string.roll_developed_toast, exportedCount),
+            Toast.makeText(this,
+                    getResources().getQuantityString(R.plurals.roll_developed_toast, exportedCount, exportedCount),
                     Toast.LENGTH_SHORT).show();
             Intent intent = new Intent(this, GalleryActivity.class);
             intent.putExtra(GalleryActivity.EXTRA_DEVELOPED_COUNT, exportedCount);

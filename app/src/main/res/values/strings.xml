@@ -36,7 +36,7 @@
     <string name="hud_frame_format">FRAME %04d</string>
     <string name="hud_ev_initial">EV +0.0</string>
     <string name="hud_ev_format">EV %+.1f</string>
-    <string name="hud_ev_unsupported">EV --</string>
+    <string name="hud_ev_unsupported">EV —</string>
     <string name="hud_zoom_initial">1.0X</string>
     <string name="hud_zoom_format">%.1fX</string>
     <string name="ev_decrease">EV-</string>
@@ -53,7 +53,7 @@
     <string name="gallery_count_format">%1$02d FRAMES</string>
     <string name="gallery_counter_format">%1$02d / %2$02d</string>
     <string name="gallery_style_format">STYLE // %1$s</string>
-    <string name="gallery_style_placeholder">STYLE // --</string>
+    <string name="gallery_style_placeholder">STYLE // —</string>
     <string name="gallery_date_placeholder">----/--/-- --:--</string>
     <string name="gallery_share">SHARE</string>
     <string name="gallery_delete">DELETE</string>
@@ -72,9 +72,9 @@
     <string name="contact_sheet_count_format">%1$d/6</string>
     <string name="contact_sheet_latest">LATEST</string>
     <string name="contact_sheet_make">MAKE</string>
-    <string name="contact_sheet_need_four">Select 4-6 frames for a contact sheet.</string>
+    <string name="contact_sheet_need_four">Select 4–6 frames for a contact sheet.</string>
     <string name="contact_sheet_max_six">Maximum 6 frames per contact sheet.</string>
-    <string name="contact_sheet_generating">Developing contact sheet...</string>
+    <string name="contact_sheet_generating">Developing contact sheet…</string>
     <string name="contact_sheet_saved">Contact sheet saved to Roll</string>
     <string name="contact_sheet_failed">Could not develop contact sheet.</string>
 
@@ -85,10 +85,14 @@
     <string name="roll_counter_format">%1$02d/12</string>
     <string name="cd_roll_counter">Roll 12 pending frames: %1$d of 12</string>
     <string name="roll_full_developing">ROLL 12 COMPLETE // DEVELOPING</string>
-    <string name="roll_developing">Developing roll...</string>
+    <string name="roll_developing">Developing roll…</string>
     <string name="roll_empty">Roll is empty. Shoot a frame first.</string>
-    <string name="roll_developed_toast">Roll developed: %1$d frames</string>
     <string name="roll_develop_failed">Could not finish developing roll.</string>
+
+    <plurals name="roll_developed_toast">
+        <item quantity="one">Roll developed: %1$d frame</item>
+        <item quantity="other">Roll developed: %1$d frames</item>
+    </plurals>
     <string name="developed_prompt_format">ROLL DEVELOPED // %1$d FRAMES</string>
     <string name="developed_prompt_make">MAKE SHEET</string>
 </resources>

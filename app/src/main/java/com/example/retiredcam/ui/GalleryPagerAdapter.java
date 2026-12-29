@@ -1,5 +1,6 @@
 package com.example.retiredcam.ui;
 
+import android.annotation.SuppressLint;
 import android.content.ContentResolver;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -51,7 +52,9 @@ final class GalleryPagerAdapter extends RecyclerView.Adapter<GalleryPagerAdapter
         this.loadListener = loadListener;
     }
 
+    @SuppressLint("NotifyDataSetChanged")
     void submitPhotos(List<GalleryPhoto> updated) {
+        // MediaStore refreshes can insert, delete or reorder several frames at once.
         loadedUris.clear();
         photos.clear();
         photos.addAll(updated);
@@ -134,6 +137,9 @@ final class GalleryPagerAdapter extends RecyclerView.Adapter<GalleryPagerAdapter
 
     @Override
     public void onViewRecycled(@NonNull PageViewHolder holder) {
+        if (holder.requestUri != null) {
+            loadedUris.remove(holder.requestUri);
+        }
         holder.requestUri = null;
         holder.image.setImageDrawable(null);
         recycleBoundBitmap(holder);

@@ -51,7 +51,8 @@ public final class ContactSheetGenerator {
                     layout.getSheetWidth(), layout.getSheetHeight(), Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(sheet);
             drawContactSheet(canvas, layout, chosen, resolver);
-            return MediaStoreSaver.save(appContext, sheet);
+            return MediaStoreSaver.saveTagged(
+                    appContext, sheet, MediaStoreSaver.CONTACT_SHEET_STYLE_TAG);
         } finally {
             if (sheet != null && !sheet.isRecycled()) {
                 sheet.recycle();
