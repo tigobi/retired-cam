@@ -14,7 +14,7 @@
     <string name="cd_gallery">Open last captured photo</string>
     <string name="cd_preview">Camera viewfinder</string>
     <string name="cd_thumbnail_placeholder">No photo captured yet</string>
-    <string name="cd_cylinder">Revolver cylinder with shutter hub. Tap the hub to shoot, swipe to spin, tap a chamber to select, long press to reload.</string>
+    <string name="cd_cylinder">Revolver cylinder. Tap the top cartridge to fire, swipe to spin, tap a side chamber to select it, long press to reload.</string>
 
     <string name="permission_title">VIEWFINDER OFFLINE</string>
     <string name="permission_message">Camera access is blocked. Grant permission to spin the cylinder and shoot.</string>
@@ -33,8 +33,8 @@
     <string name="hud_mode_instant">INSTANT</string>
     <string name="hud_frame_initial">FRAME 0000</string>
     <string name="hud_frame_format">FRAME %04d</string>
-    <string name="hud_ev_initial">EV +0.0</string>
-    <string name="hud_ev_format">EV %+.1f</string>
+    <string name="hud_ev_initial">EV 0.0</string>
+    <string name="hud_ev_format">EV %.1f</string>
     <string name="hud_ev_unsupported">EV —</string>
     <string name="hud_zoom_initial">1.0X</string>
     <string name="hud_zoom_format">%.1fX</string>
@@ -79,9 +79,13 @@
 
     <string name="hud_mode_roll">ROLL 12</string>
     <string name="cd_toggle_mode">Toggle Instant or Roll 12 shooting mode</string>
-    <string name="peek_blind">BLIND</string>
-    <string name="peek_peek">PEEK</string>
-    <string name="cd_toggle_peek">Toggle blind or peek cartridge headstamp codes</string>
+    <string name="mode_blind">BLIND</string>
+    <string name="mode_live">LIVE</string>
+    <string name="mode_divider">|</string>
+    <string name="cd_toggle_live">Toggle blind neutral preview or live filtered preview</string>
+    <string name="fire_prompt">TAP TO FIRE</string>
+    <string name="fire_arrow">↓</string>
+    <string name="zoom_control_label">ZOOM</string>
     <string name="develop_action">DEVELOP</string>
     <string name="roll_initial">00/12</string>
     <string name="roll_counter_format">%1$02d/12</string>
