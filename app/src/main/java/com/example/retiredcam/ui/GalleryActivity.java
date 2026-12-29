@@ -33,14 +33,17 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewpager2.widget.ViewPager2;
 
 import com.example.retiredcam.R;
+import com.example.retiredcam.camera.ContactSheetGenerator;
 import com.example.retiredcam.camera.GalleryPhoto;
 import com.example.retiredcam.camera.PhotoExif;
 import com.example.retiredcam.camera.PhotoRepository;
 
+import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -59,7 +62,10 @@ public class GalleryActivity extends AppCompatActivity {
     private ExecutorService ioExecutor;
 
     private RecyclerView galleryGrid;
+    private TextView galleryTitle;
     private TextView galleryCount;
+    private TextView gallerySheetButton;
+    private TextView galleryGenerateButton;
     private View galleryEmpty;
     private View detailContainer;
     private ViewPager2 detailPager;
@@ -71,8 +77,12 @@ public class GalleryActivity extends AppCompatActivity {
     private GalleryGridAdapter gridAdapter;
     private GalleryPagerAdapter pagerAdapter;
     private ActivityResultLauncher<IntentSenderRequest> deleteLauncher;
+    private final LinkedHashSet<Integer> selectedPositions = new LinkedHashSet<>();
     private Uri pendingDeleteUri;
+    private Uri pendingOpenDetailUri;
     private boolean detailVisible;
+    private boolean selectionMode;
+    private boolean generatingSheet;
     private int loadGeneration;
     private int infoGeneration;
 
@@ -90,7 +100,7 @@ public class GalleryActivity extends AppCompatActivity {
         galleryGrid.setLayoutManager(new GridLayoutManager(this, GRID_COLUMNS));
         galleryGrid.setHasFixedSize(true);
         gridAdapter = new GalleryGridAdapter(
-                getContentResolver(), ioExecutor, mainHandler, this::openDetail);
+                getContentResolver(), ioExecutor, mainHandler, this::onGridPhotoClicked);
         galleryGrid.setAdapter(gridAdapter);
 
         pagerAdapter = new GalleryPagerAdapter(
@@ -121,28 +131,29 @@ public class GalleryActivity extends AppCompatActivity {
             }
         });
 
-        findViewById(R.id.galleryBackButton).setOnClickListener(v -> finish());
+        findViewById(R.id.galleryBackButton).setOnClickListener(v -> handleBack());
         ((ImageButton) findViewById(R.id.detailCloseButton)).setOnClickListener(v -> closeDetail());
         findViewById(R.id.detailShareButton).setOnClickListener(v -> shareCurrentPhoto());
         findViewById(R.id.detailOpenButton).setOnClickListener(v -> openCurrentPhotoExternally());
         findViewById(R.id.detailDeleteButton).setOnClickListener(v -> deleteCurrentPhoto());
+        gallerySheetButton.setOnClickListener(v -> onSheetActionClicked());
+        galleryGenerateButton.setOnClickListener(v -> generateFromSelection());
+        updateSelectionUi();
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (detailVisible) {
-                    closeDetail();
-                } else {
-                    setEnabled(false);
-                    getOnBackPressedDispatcher().onBackPressed();
-                }
+                handleBack();
             }
         });
     }
 
     private void bindViews() {
         galleryGrid = findViewById(R.id.galleryGrid);
+        galleryTitle = findViewById(R.id.galleryTitle);
         galleryCount = findViewById(R.id.galleryCount);
+        gallerySheetButton = findViewById(R.id.gallerySheetButton);
+        galleryGenerateButton = findViewById(R.id.galleryGenerateButton);
         galleryEmpty = findViewById(R.id.galleryEmpty);
         detailContainer = findViewById(R.id.detailContainer);
         detailPager = findViewById(R.id.detailPager);
@@ -214,15 +225,29 @@ public class GalleryActivity extends AppCompatActivity {
 
     private void applyPhotos(List<GalleryPhoto> loaded) {
         int previousDetailIndex = detailPager.getCurrentItem();
+        if (selectionMode) {
+            exitSelectionMode();
+        }
         photos.clear();
         photos.addAll(loaded);
         gridAdapter.submitPhotos(photos);
         pagerAdapter.submitPhotos(photos);
 
-        galleryCount.setText(getString(R.string.gallery_count_format, photos.size()));
         boolean empty = photos.isEmpty();
         galleryEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
         galleryGrid.setVisibility(empty ? View.GONE : View.VISIBLE);
+        updateSelectionUi();
+
+        if (pendingOpenDetailUri != null) {
+            Uri target = pendingOpenDetailUri;
+            pendingOpenDetailUri = null;
+            for (int i = 0; i < photos.size(); i++) {
+                if (photos.get(i).getUri().equals(target)) {
+                    openDetail(i);
+                    return;
+                }
+            }
+        }
 
         if (detailVisible) {
             if (empty) {
@@ -233,6 +258,162 @@ public class GalleryActivity extends AppCompatActivity {
                 updateDetailForPosition(next);
             }
         }
+    }
+
+    private void handleBack() {
+        if (detailVisible) {
+            closeDetail();
+        } else if (selectionMode) {
+            exitSelectionMode();
+        } else {
+            finish();
+        }
+    }
+
+    private void onGridPhotoClicked(int position) {
+        if (selectionMode) {
+            toggleSelection(position);
+        } else {
+            openDetail(position);
+        }
+    }
+
+    private void enterSelectionMode() {
+        if (photos.size() < 4) {
+            Toast.makeText(this, R.string.contact_sheet_need_four, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        selectionMode = true;
+        selectedPositions.clear();
+        gridAdapter.setSelection(selectedPositions, true);
+        updateSelectionUi();
+    }
+
+    private void exitSelectionMode() {
+        selectionMode = false;
+        selectedPositions.clear();
+        if (gridAdapter != null) {
+            gridAdapter.setSelection(selectedPositions, false);
+        }
+        updateSelectionUi();
+    }
+
+    private void toggleSelection(int position) {
+        if (position < 0 || position >= photos.size()) {
+            return;
+        }
+        if (selectedPositions.contains(position)) {
+            selectedPositions.remove(position);
+        } else {
+            if (selectedPositions.size() >= 6) {
+                Toast.makeText(this, R.string.contact_sheet_max_six, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            selectedPositions.add(position);
+        }
+        gridAdapter.setSelection(selectedPositions, selectionMode);
+        updateSelectionUi();
+    }
+
+    private void updateSelectionUi() {
+        boolean selectionActive = selectionMode;
+        if (selectionActive) {
+            galleryTitle.setText(R.string.contact_sheet_select_title);
+            galleryCount.setText(getString(R.string.contact_sheet_count_format, selectedPositions.size()));
+            gallerySheetButton.setText(R.string.contact_sheet_latest);
+            galleryGenerateButton.setVisibility(View.VISIBLE);
+            boolean ready = selectedPositions.size() >= 4 && !generatingSheet;
+            galleryGenerateButton.setEnabled(!generatingSheet);
+            galleryGenerateButton.setAlpha(generatingSheet ? 0.35f : (ready ? 1f : 0.45f));
+        } else {
+            galleryTitle.setText(R.string.gallery_title);
+            galleryCount.setText(getString(R.string.gallery_count_format, photos.size()));
+            gallerySheetButton.setText(R.string.contact_sheet_action);
+            galleryGenerateButton.setVisibility(View.GONE);
+        }
+        gallerySheetButton.setEnabled(!generatingSheet);
+        gallerySheetButton.setAlpha(generatingSheet ? 0.35f : 1f);
+    }
+
+    private void onSheetActionClicked() {
+        if (generatingSheet) {
+            return;
+        }
+        if (selectionMode) {
+            generateFromLatest();
+        } else {
+            enterSelectionMode();
+        }
+    }
+
+    private void generateFromLatest() {
+        if (photos.size() < 4) {
+            Toast.makeText(this, R.string.contact_sheet_need_four, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int end = Math.min(6, photos.size());
+        generateContactSheet(new ArrayList<>(photos.subList(0, end)));
+    }
+
+    private void generateFromSelection() {
+        if (selectedPositions.size() < 4) {
+            Toast.makeText(this, R.string.contact_sheet_need_four, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        List<GalleryPhoto> chosen = new ArrayList<>();
+        for (Integer position : selectedPositions) {
+            if (position != null && position >= 0 && position < photos.size()) {
+                chosen.add(photos.get(position));
+            }
+        }
+        if (chosen.size() < 4 || chosen.size() > 6) {
+            Toast.makeText(this, R.string.contact_sheet_need_four, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        generateContactSheet(chosen);
+    }
+
+    private void generateContactSheet(List<GalleryPhoto> chosen) {
+        if (generatingSheet) {
+            return;
+        }
+        generatingSheet = true;
+        updateSelectionUi();
+        Toast.makeText(this, R.string.contact_sheet_generating, Toast.LENGTH_SHORT).show();
+        final List<GalleryPhoto> snapshot = new ArrayList<>(chosen);
+        ioExecutor.execute(() -> {
+            try {
+                Uri saved = ContactSheetGenerator.generate(getApplicationContext(), snapshot);
+                mainHandler.post(() -> onContactSheetGenerated(saved));
+            } catch (IOException | RuntimeException error) {
+                Log.e(TAG, "Contact sheet generation failed", error);
+                mainHandler.post(this::onContactSheetFailed);
+            }
+        });
+    }
+
+    private void onContactSheetGenerated(Uri uri) {
+        if (isDestroyed()) {
+            return;
+        }
+        generatingSheet = false;
+        Toast.makeText(this, R.string.contact_sheet_saved, Toast.LENGTH_SHORT).show();
+        if (selectionMode) {
+            exitSelectionMode();
+        } else {
+            updateSelectionUi();
+        }
+        pendingOpenDetailUri = uri;
+        loadPhotos();
+    }
+
+    private void onContactSheetFailed() {
+        if (isDestroyed()) {
+            return;
+        }
+        generatingSheet = false;
+        updateSelectionUi();
+        Toast.makeText(this, R.string.contact_sheet_failed, Toast.LENGTH_SHORT).show();
     }
 
     private void openDetail(int position) {
@@ -400,12 +581,15 @@ public class GalleryActivity extends AppCompatActivity {
         }
         int currentDetailIndex = detailPager.getCurrentItem();
         photos.remove(index);
+        if (selectionMode) {
+            exitSelectionMode();
+        }
         gridAdapter.submitPhotos(photos);
         pagerAdapter.submitPhotos(photos);
-        galleryCount.setText(getString(R.string.gallery_count_format, photos.size()));
         boolean empty = photos.isEmpty();
         galleryEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
         galleryGrid.setVisibility(empty ? View.GONE : View.VISIBLE);
+        updateSelectionUi();
 
         if (detailVisible) {
             if (empty) {

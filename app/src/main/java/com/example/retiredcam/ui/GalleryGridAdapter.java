@@ -17,8 +17,11 @@ import com.example.retiredcam.R;
 import com.example.retiredcam.camera.GalleryPhoto;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -36,8 +39,11 @@ final class GalleryGridAdapter extends RecyclerView.Adapter<GalleryGridAdapter.P
     private final Executor executor;
     private final Handler mainHandler;
     private final OnPhotoClickListener clickListener;
+    private static final Object PAYLOAD_SELECTION = new Object();
     private final AtomicBoolean active = new AtomicBoolean(true);
     private final List<GalleryPhoto> photos = new ArrayList<>();
+    private final LinkedHashSet<Integer> selectedPositions = new LinkedHashSet<>();
+    private boolean selectionMode;
 
     GalleryGridAdapter(ContentResolver resolver, Executor executor, Handler mainHandler,
                        OnPhotoClickListener clickListener) {
@@ -53,6 +59,26 @@ final class GalleryGridAdapter extends RecyclerView.Adapter<GalleryGridAdapter.P
         notifyDataSetChanged();
     }
 
+    void setSelection(Set<Integer> selected, boolean selectionMode) {
+        Set<Integer> previous = new HashSet<>(selectedPositions);
+        boolean modeChanged = this.selectionMode != selectionMode;
+        this.selectionMode = selectionMode;
+        selectedPositions.clear();
+        selectedPositions.addAll(selected);
+
+        if (modeChanged) {
+            notifyDataSetChanged();
+            return;
+        }
+        Set<Integer> affected = new HashSet<>(previous);
+        affected.addAll(selectedPositions);
+        for (Integer position : affected) {
+            if (position != null && position >= 0 && position < photos.size()) {
+                notifyItemChanged(position, PAYLOAD_SELECTION);
+            }
+        }
+    }
+
     void release() {
         active.set(false);
     }
@@ -62,7 +88,17 @@ final class GalleryGridAdapter extends RecyclerView.Adapter<GalleryGridAdapter.P
     public PhotoViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         View item = LayoutInflater.from(parent.getContext())
                 .inflate(R.layout.item_gallery_photo, parent, false);
+        item.setContentDescription(parent.getContext().getString(R.string.cd_gallery_photo));
         return new PhotoViewHolder(item);
+    }
+
+    @Override
+    public void onBindViewHolder(@NonNull PhotoViewHolder holder, int position, @NonNull List<Object> payloads) {
+        if (!payloads.isEmpty() && payloads.contains(PAYLOAD_SELECTION)) {
+            updateSelectionUi(holder, position);
+            return;
+        }
+        onBindViewHolder(holder, position);
     }
 
     @Override
@@ -73,6 +109,7 @@ final class GalleryGridAdapter extends RecyclerView.Adapter<GalleryGridAdapter.P
         holder.frameNumber.setText(String.format(Locale.US, "%02d", position + 1));
         holder.thumb.setImageDrawable(null);
         recycleBoundBitmap(holder);
+        updateSelectionUi(holder, position);
 
         final int boundPosition = position;
         executor.execute(() -> {
@@ -113,6 +150,34 @@ final class GalleryGridAdapter extends RecyclerView.Adapter<GalleryGridAdapter.P
         return photos.size();
     }
 
+    private void updateSelectionUi(PhotoViewHolder holder, int position) {
+        if (!selectionMode) {
+            holder.selectionBorder.setVisibility(View.GONE);
+            holder.selectionBadge.setVisibility(View.GONE);
+            return;
+        }
+        int order = selectionOrderOf(position);
+        if (order > 0) {
+            holder.selectionBorder.setVisibility(View.VISIBLE);
+            holder.selectionBadge.setVisibility(View.VISIBLE);
+            holder.selectionBadge.setText(String.valueOf(order));
+        } else {
+            holder.selectionBorder.setVisibility(View.GONE);
+            holder.selectionBadge.setVisibility(View.GONE);
+        }
+    }
+
+    private int selectionOrderOf(int position) {
+        int order = 1;
+        for (Integer selected : selectedPositions) {
+            if (selected != null && selected == position) {
+                return order;
+            }
+            order++;
+        }
+        return -1;
+    }
+
     private static void recycleBoundBitmap(PhotoViewHolder holder) {
         if (holder.boundBitmap != null) {
             recycle(holder.boundBitmap);
@@ -129,6 +194,8 @@ final class GalleryGridAdapter extends RecyclerView.Adapter<GalleryGridAdapter.P
     final class PhotoViewHolder extends RecyclerView.ViewHolder {
         final ImageView thumb;
         final TextView frameNumber;
+        final View selectionBorder;
+        final TextView selectionBadge;
         Uri requestUri;
         Bitmap boundBitmap;
 
@@ -136,6 +203,8 @@ final class GalleryGridAdapter extends RecyclerView.Adapter<GalleryGridAdapter.P
             super(itemView);
             thumb = itemView.findViewById(R.id.gridThumb);
             frameNumber = itemView.findViewById(R.id.gridFrameNumber);
+            selectionBorder = itemView.findViewById(R.id.gridSelectionBorder);
+            selectionBadge = itemView.findViewById(R.id.gridSelectionBadge);
             itemView.setOnClickListener(v -> {
                 int position = getBindingAdapterPosition();
                 if (position != RecyclerView.NO_POSITION && position < photos.size()) {

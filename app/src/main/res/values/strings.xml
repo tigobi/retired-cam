@@ -66,4 +66,15 @@
     <string name="cd_close_detail">Close photo viewer</string>
     <string name="cd_open_external">Open frame in another app</string>
     <string name="cd_gallery_photo">Saved photo frame</string>
+
+    <string name="contact_sheet_action">SHEET</string>
+    <string name="contact_sheet_select_title">SELECT FRAMES</string>
+    <string name="contact_sheet_count_format">%1$d/6</string>
+    <string name="contact_sheet_latest">LATEST</string>
+    <string name="contact_sheet_make">MAKE</string>
+    <string name="contact_sheet_need_four">Select 4-6 frames for a contact sheet.</string>
+    <string name="contact_sheet_max_six">Maximum 6 frames per contact sheet.</string>
+    <string name="contact_sheet_generating">Developing contact sheet...</string>
+    <string name="contact_sheet_saved">Contact sheet saved to Roll</string>
+    <string name="contact_sheet_failed">Could not develop contact sheet.</string>
 </resources>
