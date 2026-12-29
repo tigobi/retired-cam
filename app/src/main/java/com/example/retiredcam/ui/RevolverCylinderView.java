@@ -160,10 +160,14 @@ public class RevolverCylinderView extends View {
      * Used before taking a photo so that the selected style always matches the index notch.
      */
     public int settleNow() {
+        // A programmatic advance/reload already has a committed destination; if the shutter is
+        // pressed mid-animation, jump to that destination rather than snapping backward.
+        boolean hasProgrammaticTarget = motionMode == MODE_SNAP || motionMode == MODE_SPIN;
+        float destination = motionTargetAngle;
         cancelCallbacksForInteraction();
         angularVelocityDegPerSec = 0f;
         motionMode = MODE_IDLE;
-        angleDeg = RevolverPhysics.snapTarget(angleDeg);
+        angleDeg = hasProgrammaticTarget ? destination : RevolverPhysics.snapTarget(angleDeg);
         invalidate();
         notifySelectionIfNeeded();
         return selectedChamberForAngle(angleDeg);

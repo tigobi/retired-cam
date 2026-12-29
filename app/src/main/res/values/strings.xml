@@ -1,3 +1,34 @@
 <resources>
     <string name="app_name">Retired Cam</string>
+
+    <string name="flash_off">FLASH OFF</string>
+    <string name="flash_on">FLASH ON</string>
+    <string name="flash_auto">FLASH AUTO</string>
+    <string name="lens_rear">REAR LENS</string>
+    <string name="lens_front">FRONT LENS</string>
+    <string name="reload_label">RELOAD</string>
+
+    <string name="cd_flash">Cycle flash mode</string>
+    <string name="cd_lens">Switch camera lens</string>
+    <string name="cd_reload">Shuffle chambers and spin cylinder</string>
+    <string name="cd_shutter">Take photo</string>
+    <string name="cd_gallery">Open last captured photo</string>
+    <string name="cd_preview">Camera viewfinder</string>
+    <string name="cd_thumbnail_placeholder">No photo captured yet</string>
+    <string name="cd_cylinder">Revolver cylinder. Swipe to spin, long press to reload.</string>
+
+    <string name="permission_title">VIEWFINDER OFFLINE</string>
+    <string name="permission_message">Camera access is blocked. Grant permission to spin the cylinder and shoot.</string>
+    <string name="permission_retry">RETRY</string>
+    <string name="permission_open_settings">OPEN SETTINGS</string>
+
+    <string name="camera_unavailable">Camera unavailable on this device.</string>
+    <string name="camera_bind_failed">Unable to start the camera.</string>
+    <string name="front_camera_unavailable">Front camera unavailable.</string>
+    <string name="capture_failed">Could not capture photo.</string>
+    <string name="save_failed">Could not save photo.</string>
+    <string name="processing_failed">Could not develop photo.</string>
+    <string name="no_gallery_app">No gallery app found.</string>
+    <string name="no_photo_yet">No photo captured yet.</string>
+    <string name="flash_unavailable">Flash unavailable on this lens.</string>
 </resources>
