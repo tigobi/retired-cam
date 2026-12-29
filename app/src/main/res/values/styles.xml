@@ -24,24 +24,6 @@
         <item name="android:includeFontPadding">false</item>
     </style>
 
-    <style name="HudPeekPill">
-        <item name="android:fontFamily">monospace</item>
-        <item name="android:textColor">@color/fg_muted</item>
-        <item name="android:textSize">11sp</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:letterSpacing">0.08</item>
-        <item name="android:background">@drawable/bg_hud_pill</item>
-        <item name="android:foreground">?attr/selectableItemBackground</item>
-        <item name="android:gravity">center</item>
-        <item name="android:paddingStart">7dp</item>
-        <item name="android:paddingTop">3dp</item>
-        <item name="android:paddingEnd">7dp</item>
-        <item name="android:paddingBottom">3dp</item>
-        <item name="android:clickable">true</item>
-        <item name="android:focusable">true</item>
-        <item name="android:includeFontPadding">false</item>
-    </style>
-
     <style name="GalleryActionButton">
         <item name="android:fontFamily">monospace</item>
         <item name="android:textColor">@color/fg</item>

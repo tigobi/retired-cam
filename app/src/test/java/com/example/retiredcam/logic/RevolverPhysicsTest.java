@@ -93,6 +93,29 @@ public class RevolverPhysicsTest {
     }
 
     @Test
+    public void firingChamberTracksTopPositionAndMatchesTopChamberHitAcrossFullTurns() {
+        assertEquals(0, RevolverPhysics.firingChamberIndex(0f));
+        assertEquals(0, RevolverPhysics.firingChamberIndex(29.9f));
+        assertEquals(1, RevolverPhysics.firingChamberIndex(30.1f));
+        assertEquals(1, RevolverPhysics.firingChamberIndex(60f));
+        assertEquals(0, RevolverPhysics.firingChamberIndex(360f));
+        assertEquals(0, RevolverPhysics.firingChamberIndex(-1f));
+        assertEquals(5, RevolverPhysics.firingChamberIndex(-60f));
+        assertEquals(5, RevolverPhysics.firingChamberIndex(300f));
+
+        float orbit = 100f;
+        float chamberRadius = 30f;
+        for (int step = -2; step < 3; step++) {
+            for (int chamber = 0; chamber < RevolverPhysics.SECTOR_COUNT; chamber++) {
+                float angle = chamber * 60f + step * 360f;
+                assertEquals(chamber, RevolverPhysics.firingChamberIndex(angle));
+                assertEquals(chamber,
+                        RevolverPhysics.hitTestChamber(angle, 0f, -orbit, orbit, chamberRadius));
+            }
+        }
+    }
+
+    @Test
     public void chamberDirectionsAndNearestIndexFollowCylinderRotation() {
         assertEquals(0f, RevolverPhysics.chamberDirectionDeg(0f, 0), EPS);
         assertEquals(300f, RevolverPhysics.chamberDirectionDeg(0f, 1), EPS);

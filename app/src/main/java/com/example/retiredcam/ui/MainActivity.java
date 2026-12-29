@@ -7,7 +7,11 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.ColorFilter;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.ImageFormat;
+import android.graphics.Paint;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -66,6 +70,7 @@ import com.example.retiredcam.logic.ChamberManager;
 import com.example.retiredcam.logic.FilmStyle;
 import com.google.common.util.concurrent.ListenableFuture;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.List;
@@ -88,8 +93,7 @@ public class MainActivity extends AppCompatActivity {
     private static final String STATE_PREFS = "retired_camera_state";
     private static final String KEY_FRAME_COUNTER = "frame_counter";
     private static final String KEY_ROLL_MODE = "roll_mode";
-    private static final float HERO_VISIBLE_FRACTION = 0.66f;
-    private static final float HERO_GUIDE_GAP_DP = 8f;
+    private static final float HERO_VISIBLE_FRACTION = 0.55f;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Random random = new Random();
@@ -103,23 +107,31 @@ public class MainActivity extends AppCompatActivity {
     private TextView permissionAction;
     private ImageButton flashButton;
     private ImageButton lensButton;
-    private ImageButton reloadButton;
     private ImageView thumbnailButton;
-    private TextView flashLabel;
-    private TextView lensLabel;
     private TextView hudFrameCounter;
     private TextView hudExposure;
     private TextView hudZoom;
-    private TextView hudModeBadge;
     private TextView evMinusButton;
     private TextView evPlusButton;
     private TextView zoomButton;
     private TextView modeToggleButton;
     private TextView developButton;
-    private TextView peekToggleButton;
     private TextView rollCounterBadge;
+    private TextView blindModeLabel;
+    private TextView liveModeLabel;
+    private View liveModeToggle;
+    private View liveIndicatorDot;
+    private View shoulderReloadButton;
+    private ImageView doubleExposureGhost;
+    private PreviewVignetteView previewVignette;
     private FocusReticleView focusReticleView;
     private RevolverCylinderView revolverView;
+
+    private final Paint previewFilterPaint = new Paint();
+    private final ColorFilter[] previewFilters = new ColorFilter[FilmStyle.values().length];
+    private boolean liveMode;
+    private Bitmap ghostBitmap;
+    private int ghostLoadGeneration;
 
     private SharedPreferences statePrefs;
     private RollStore rollStore;
@@ -178,6 +190,7 @@ public class MainActivity extends AppCompatActivity {
         soundHelper = new SoundHelper();
         filmProcessor = new FilmProcessor(getCacheDir());
         processingExecutor = Executors.newSingleThreadExecutor();
+        updateLivePreview();
 
         cameraPermissionLauncher = registerForActivityResult(
                 new ActivityResultContracts.RequestPermission(),
@@ -244,20 +257,22 @@ public class MainActivity extends AppCompatActivity {
         permissionAction = findViewById(R.id.permissionAction);
         flashButton = findViewById(R.id.flashButton);
         lensButton = findViewById(R.id.lensButton);
-        reloadButton = findViewById(R.id.reloadButton);
         thumbnailButton = findViewById(R.id.thumbnailButton);
-        flashLabel = findViewById(R.id.flashLabel);
-        lensLabel = findViewById(R.id.lensLabel);
+        doubleExposureGhost = findViewById(R.id.doubleExposureGhost);
+        previewVignette = findViewById(R.id.previewVignette);
+        liveModeToggle = findViewById(R.id.liveModeToggle);
+        liveIndicatorDot = findViewById(R.id.liveIndicatorDot);
+        blindModeLabel = findViewById(R.id.blindModeLabel);
+        liveModeLabel = findViewById(R.id.liveModeLabel);
+        shoulderReloadButton = findViewById(R.id.shoulderReloadButton);
         hudFrameCounter = findViewById(R.id.hudFrameCounter);
         hudExposure = findViewById(R.id.hudExposure);
         hudZoom = findViewById(R.id.hudZoom);
-        hudModeBadge = findViewById(R.id.hudModeBadge);
         evMinusButton = findViewById(R.id.evMinusButton);
         evPlusButton = findViewById(R.id.evPlusButton);
         zoomButton = findViewById(R.id.zoomButton);
         modeToggleButton = findViewById(R.id.modeToggleButton);
         developButton = findViewById(R.id.developButton);
-        peekToggleButton = findViewById(R.id.peekToggleButton);
         rollCounterBadge = findViewById(R.id.rollCounterBadge);
         focusReticleView = findViewById(R.id.focusReticleView);
         revolverView = findViewById(R.id.revolverView);
@@ -278,7 +293,7 @@ public class MainActivity extends AppCompatActivity {
 
         flashButton.setOnClickListener(v -> cycleFlashMode());
         lensButton.setOnClickListener(v -> toggleLens());
-        reloadButton.setOnClickListener(v -> requestReload());
+        shoulderReloadButton.setOnClickListener(v -> requestReload());
         thumbnailButton.setOnClickListener(v -> openGallery());
         permissionAction.setOnClickListener(v -> onPermissionActionClicked());
         evMinusButton.setOnClickListener(v -> adjustExposure(-1));
@@ -287,14 +302,12 @@ public class MainActivity extends AppCompatActivity {
         focusReticleView.setOnFocusTapListener(this::handleTapToFocus);
         modeToggleButton.setOnClickListener(v -> toggleShootingMode());
         developButton.setOnClickListener(v -> developRoll(false));
-        peekToggleButton.setOnClickListener(v -> {
-            revolverView.togglePeekMode();
-            updatePeekUi();
-        });
+        liveModeToggle.setOnClickListener(v -> toggleLiveMode());
 
         revolverView.setChamberStyles(chamberManager.getChambers());
-        revolverView.setPeekMode(false);
-        updatePeekUi();
+        revolverView.setLiveMode(false);
+        liveMode = false;
+        updateLiveModeUi();
         configureHeroCylinderLayout();
 
         revolverView.setOnCylinderListener(new RevolverCylinderView.OnCylinderListener() {
@@ -306,6 +319,7 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onChamberSelected(int chamberIndex) {
                 chamberManager.setChamber(chamberIndex);
+                updateLivePreview();
             }
 
             @Override
@@ -314,15 +328,14 @@ public class MainActivity extends AppCompatActivity {
             }
 
             @Override
-            public void onShutterRequested() {
-                onShutterPressed();
+            public void onShutterPressed() {
+                MainActivity.this.onShutterPressed();
             }
         });
     }
 
     private void configureHeroCylinderLayout() {
         final View heroGuide = findViewById(R.id.heroGuide);
-        final float gapPx = HERO_GUIDE_GAP_DP * getResources().getDisplayMetrics().density;
         revolverView.addOnLayoutChangeListener((view, left, top, right, bottom,
                                                  oldLeft, oldTop, oldRight, oldBottom) -> {
             int width = right - left;
@@ -333,7 +346,7 @@ public class MainActivity extends AppCompatActivity {
             if (Math.abs(view.getTranslationY() - translationY) > 0.5f) {
                 view.setTranslationY(translationY);
             }
-            int guideEnd = Math.round(width * HERO_VISIBLE_FRACTION + gapPx);
+            int guideEnd = Math.round(width * HERO_VISIBLE_FRACTION);
             ConstraintLayout.LayoutParams params =
                     (ConstraintLayout.LayoutParams) heroGuide.getLayoutParams();
             if (params.guideEnd != guideEnd) {
@@ -343,10 +356,175 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    private void updatePeekUi() {
-        boolean peek = revolverView.isPeekMode();
-        peekToggleButton.setText(peek ? R.string.peek_peek : R.string.peek_blind);
-        peekToggleButton.setTextColor(getColor(peek ? R.color.accent : R.color.fg_muted));
+    private void toggleLiveMode() {
+        liveMode = revolverView.toggleLiveMode();
+        updateLiveModeUi();
+        updateLivePreview();
+    }
+
+    private void updateLiveModeUi() {
+        liveIndicatorDot.setAlpha(liveMode ? 1f : 0.25f);
+        blindModeLabel.setTextColor(getColor(liveMode ? R.color.fg_muted : R.color.accent));
+        liveModeLabel.setTextColor(getColor(liveMode ? R.color.accent : R.color.fg_muted));
+    }
+
+    private void updateLivePreview() {
+        if (previewView == null) {
+            return;
+        }
+        FilmStyle style = chamberManager.getCurrentStyle();
+        if (!liveMode) {
+            previewFilterPaint.setColorFilter(null);
+            previewView.setLayerType(View.LAYER_TYPE_NONE, null);
+            previewVignette.setVisibility(View.GONE);
+            hideGhostPreview();
+            return;
+        }
+        previewFilterPaint.setColorFilter(previewFilterFor(style));
+        previewView.setLayerType(View.LAYER_TYPE_HARDWARE, previewFilterPaint);
+        previewVignette.setVisibility(View.VISIBLE);
+        previewVignette.setAlpha(vignetteAlphaFor(style));
+        if (style == FilmStyle.DOUBLE_EXPOSURE) {
+            loadGhostPreview();
+        } else {
+            hideGhostPreview();
+        }
+    }
+
+    private ColorFilter previewFilterFor(FilmStyle style) {
+        int index = style.ordinal();
+        if (previewFilters[index] != null) {
+            return previewFilters[index];
+        }
+        float rGain;
+        float gGain;
+        float bGain;
+        float saturation;
+        float contrast;
+        float liftR;
+        float liftG;
+        float liftB;
+        switch (style) {
+            case CCD_2005:
+                rGain = 0.92f; gGain = 1.03f; bGain = 1.08f;
+                saturation = 1.10f; contrast = 1.12f;
+                liftR = 0.010f; liftG = 0.025f; liftB = 0.040f;
+                break;
+            case WARM_FILM:
+                rGain = 1.10f; gGain = 1.00f; bGain = 0.84f;
+                saturation = 1.06f; contrast = 1.04f;
+                liftR = 0.050f; liftG = 0.040f; liftB = 0.025f;
+                break;
+            case COLD_NIGHT:
+                rGain = 0.90f; gGain = 1.01f; bGain = 1.11f;
+                saturation = 1.02f; contrast = 1.10f;
+                liftR = 0.000f; liftG = 0.015f; liftB = 0.035f;
+                break;
+            case HARD_BW:
+                rGain = 1.00f; gGain = 1.00f; bGain = 1.00f;
+                saturation = 0.00f; contrast = 1.48f;
+                liftR = 0.000f; liftG = 0.000f; liftB = 0.000f;
+                break;
+            case LOMO_CROSS:
+                rGain = 1.08f; gGain = 0.98f; bGain = 1.06f;
+                saturation = 1.40f; contrast = 1.16f;
+                liftR = 0.010f; liftG = 0.010f; liftB = 0.010f;
+                break;
+            case DOUBLE_EXPOSURE:
+            default:
+                rGain = 1.03f; gGain = 0.99f; bGain = 1.04f;
+                saturation = 1.06f; contrast = 1.06f;
+                liftR = 0.010f; liftG = 0.005f; liftB = 0.015f;
+                break;
+        }
+        float lr = 0.213f;
+        float lg = 0.715f;
+        float lb = 0.072f;
+        float a = lr * (1f - saturation);
+        float b = lg * (1f - saturation);
+        float c = lb * (1f - saturation);
+        float baseOffset = 128f * (1f - contrast);
+        float[] matrix = {
+                contrast * rGain * (a + saturation), contrast * rGain * b, contrast * rGain * c, 0f,
+                baseOffset + liftR * 255f,
+                contrast * gGain * a, contrast * gGain * (b + saturation), contrast * gGain * c, 0f,
+                baseOffset + liftG * 255f,
+                contrast * bGain * a, contrast * bGain * b, contrast * bGain * (c + saturation), 0f,
+                baseOffset + liftB * 255f,
+                0f, 0f, 0f, 1f, 0f
+        };
+        ColorFilter filter = new ColorMatrixColorFilter(new ColorMatrix(matrix));
+        previewFilters[index] = filter;
+        return filter;
+    }
+
+    private static float vignetteAlphaFor(FilmStyle style) {
+        switch (style) {
+            case HARD_BW:
+                return 0.88f;
+            case LOMO_CROSS:
+                return 1.0f;
+            case COLD_NIGHT:
+                return 0.68f;
+            case DOUBLE_EXPOSURE:
+                return 0.58f;
+            case CCD_2005:
+                return 0.55f;
+            case WARM_FILM:
+            default:
+                return 0.50f;
+        }
+    }
+
+    private void hideGhostPreview() {
+        ghostLoadGeneration++;
+        if (doubleExposureGhost != null) {
+            doubleExposureGhost.setVisibility(View.GONE);
+        }
+    }
+
+    private void refreshGhostAfterCaptureIfNeeded() {
+        if (liveMode && chamberManager.getCurrentStyle() == FilmStyle.DOUBLE_EXPOSURE) {
+            loadGhostPreview();
+        }
+    }
+
+    private void loadGhostPreview() {
+        ghostLoadGeneration++;
+        final int generation = ghostLoadGeneration;
+        final File cacheFile = new File(getCacheDir(), FilmProcessor.CACHE_FILE_NAME);
+        if (!cacheFile.isFile() || cacheFile.length() == 0L
+                || processingExecutor == null || processingExecutor.isShutdown()) {
+            doubleExposureGhost.setVisibility(View.GONE);
+            return;
+        }
+        processingExecutor.execute(() -> {
+            final Bitmap decoded = BitmapFactory.decodeFile(cacheFile.getAbsolutePath());
+            runOnUiThread(() -> {
+                if (isDestroyed() || generation != ghostLoadGeneration || !liveMode
+                        || chamberManager.getCurrentStyle() != FilmStyle.DOUBLE_EXPOSURE) {
+                    recycleBitmap(decoded);
+                    return;
+                }
+                if (decoded == null) {
+                    doubleExposureGhost.setVisibility(View.GONE);
+                    return;
+                }
+                Bitmap old = ghostBitmap;
+                ghostBitmap = decoded;
+                doubleExposureGhost.setImageBitmap(decoded);
+                doubleExposureGhost.setVisibility(View.VISIBLE);
+                if (old != null && old != decoded && !old.isRecycled()) {
+                    old.recycle();
+                }
+            });
+        });
+    }
+
+    private static void recycleBitmap(Bitmap bitmap) {
+        if (bitmap != null && !bitmap.isRecycled()) {
+            bitmap.recycle();
+        }
     }
 
     private boolean hasCameraPermission() {
@@ -664,9 +842,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void updateZoomUi() {
-        String zoomText = getString(R.string.hud_zoom_format, currentZoomRatio);
-        hudZoom.setText(zoomText);
-        zoomButton.setText(zoomText);
+        hudZoom.setText(getString(R.string.hud_zoom_format, currentZoomRatio));
         boolean available = cameraControl != null;
         zoomButton.setEnabled(available);
         zoomButton.setAlpha(available ? 1f : 0.35f);
@@ -742,16 +918,16 @@ public class MainActivity extends AppCompatActivity {
         switch (effectiveMode) {
             case FLASH_ON:
                 flashButton.setImageResource(R.drawable.ic_flash_on);
-                flashLabel.setText(R.string.flash_on);
+                flashButton.setContentDescription(getString(R.string.flash_on));
                 break;
             case FLASH_AUTO:
                 flashButton.setImageResource(R.drawable.ic_flash_auto);
-                flashLabel.setText(R.string.flash_auto);
+                flashButton.setContentDescription(getString(R.string.flash_auto));
                 break;
             case FLASH_OFF:
             default:
                 flashButton.setImageResource(R.drawable.ic_flash_off);
-                flashLabel.setText(R.string.flash_off);
+                flashButton.setContentDescription(getString(R.string.flash_off));
                 break;
         }
         flashButton.setAlpha(hasFlashUnit ? 1f : 0.45f);
@@ -759,7 +935,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void updateLensUi() {
         boolean front = lensFacing == CameraSelector.LENS_FACING_FRONT;
-        lensLabel.setText(front ? R.string.lens_front : R.string.lens_rear);
+        lensButton.setContentDescription(getString(front ? R.string.lens_front : R.string.lens_rear));
     }
 
     private void updateShutterEnabled() {
@@ -798,6 +974,10 @@ public class MainActivity extends AppCompatActivity {
         playShutterFeedback();
         updateShutterEnabled();
         updateModeUi();
+
+        // Instant mechanical advance: the next chamber is indexed before any file callback.
+        chamberManager.advance();
+        revolverView.advanceOneChamber();
 
         try {
             capture.takePicture(processingExecutor, new ImageCapture.OnImageCapturedCallback() {
@@ -941,11 +1121,9 @@ public class MainActivity extends AppCompatActivity {
         statePrefs.edit().putInt(KEY_FRAME_COUNTER, frameCounter).apply();
         updateFrameHud();
         showStyleBadge(capturedStyle);
+        refreshGhostAfterCaptureIfNeeded();
 
-        // The revealed chamber is the one just captured; advance both logical and visual cylinders.
-        chamberManager.advance();
-        revolverView.advanceOneChamber();
-
+        // Cylinder advancement already happened at trigger time; never roll or drift it here.
         isCapturing = false;
         updateModeUi();
         updateShutterEnabled();
@@ -959,11 +1137,10 @@ public class MainActivity extends AppCompatActivity {
         frameCounter++;
         statePrefs.edit().putInt(KEY_FRAME_COUNTER, frameCounter).apply();
         updateFrameHud();
+        refreshGhostAfterCaptureIfNeeded();
 
         // Blind mode never reveals the style badge; only the private roll counter moves.
-        chamberManager.advance();
-        revolverView.advanceOneChamber();
-
+        // The cylinder itself was already advanced at trigger time.
         isCapturing = false;
         updateModeUi();
         if (rollCount >= RollStore.ROLL_CAPACITY) {
@@ -1061,9 +1238,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void updateModeUi() {
-        String modeLabel = getString(rollMode ? R.string.hud_mode_roll : R.string.hud_mode_instant);
-        modeToggleButton.setText(modeLabel);
-        hudModeBadge.setText(modeLabel);
+        modeToggleButton.setText(getString(rollMode ? R.string.hud_mode_roll : R.string.hud_mode_instant));
 
         boolean busy = isCapturing || rollExportInProgress;
         modeToggleButton.setEnabled(!busy);
@@ -1205,6 +1380,15 @@ public class MainActivity extends AppCompatActivity {
         if (focusReticleView != null) {
             focusReticleView.clear();
         }
+        ghostLoadGeneration++;
+        if (previewView != null) {
+            previewView.setLayerType(View.LAYER_TYPE_NONE, null);
+        }
+        if (doubleExposureGhost != null) {
+            doubleExposureGhost.setImageDrawable(null);
+        }
+        recycleBitmap(ghostBitmap);
+        ghostBitmap = null;
         if (processingExecutor != null) {
             processingExecutor.shutdownNow();
         }

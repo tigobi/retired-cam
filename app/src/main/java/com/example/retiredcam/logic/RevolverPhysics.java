@@ -76,6 +76,14 @@ public final class RevolverPhysics {
     }
 
     /**
+     * Physical chamber nearest the fixed 12 o'clock firing position for the current angle.
+     */
+    public static int firingChamberIndex(float cylinderAngleDeg) {
+        long sector = Math.round(cylinderAngleDeg / (double) DEGREES_PER_SECTOR);
+        return (int) Math.floorMod(sector, (long) SECTOR_COUNT);
+    }
+
+    /**
      * Direction of a physical chamber in view space, measured clockwise from 12 o'clock.
      */
     public static float chamberDirectionDeg(float cylinderAngleDeg, int chamberIndex) {
