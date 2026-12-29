@@ -135,6 +135,12 @@
             android:background="@drawable/reticle_corners"
             android:importantForAccessibility="no" />
 
+        <com.example.retiredcam.ui.FocusReticleView
+            android:id="@+id/focusReticleView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@string/cd_focus_area" />
+
         <View
             android:id="@+id/shutterFlash"
             android:layout_width="match_parent"
@@ -143,6 +149,112 @@
             android:background="@color/fg"
             android:clickable="false"
             android:importantForAccessibility="no" />
+
+        <FrameLayout
+            android:id="@+id/hudOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clickable="false"
+            android:focusable="false">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|start"
+                android:layout_marginStart="12dp"
+                android:layout_marginTop="12dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    style="@style/HudText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/hud_resolution" />
+
+                <TextView
+                    android:id="@+id/hudModeBadge"
+                    style="@style/HudModePill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="@string/hud_mode_instant" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/hudFrameCounter"
+                style="@style/HudText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|end"
+                android:layout_marginTop="12dp"
+                android:layout_marginEnd="12dp"
+                android:gravity="end"
+                android:text="@string/hud_frame_initial" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|start"
+                android:layout_marginStart="12dp"
+                android:layout_marginBottom="12dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/hudExposure"
+                    style="@style/HudText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/hud_ev_initial" />
+
+                <TextView
+                    android:id="@+id/hudZoom"
+                    style="@style/HudText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:text="@string/hud_zoom_initial" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/hudControls"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|end"
+                android:layout_marginEnd="12dp"
+                android:layout_marginBottom="10dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/evMinusButton"
+                    style="@style/HudControl"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:contentDescription="@string/cd_ev_decrease"
+                    android:text="@string/ev_decrease" />
+
+                <TextView
+                    android:id="@+id/evPlusButton"
+                    style="@style/HudControl"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="3dp"
+                    android:contentDescription="@string/cd_ev_increase"
+                    android:text="@string/ev_increase" />
+
+                <TextView
+                    android:id="@+id/zoomButton"
+                    style="@style/HudControl"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="3dp"
+                    android:contentDescription="@string/cd_zoom_toggle"
+                    android:minWidth="52dp"
+                    android:text="@string/hud_zoom_initial" />
+            </LinearLayout>
+        </FrameLayout>
 
         <FrameLayout
             android:id="@+id/badgeLayer"

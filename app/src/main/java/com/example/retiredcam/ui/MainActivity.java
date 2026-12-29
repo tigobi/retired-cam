@@ -3,6 +3,7 @@ package com.example.retiredcam.ui;
 import android.Manifest;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -13,9 +14,12 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.util.Log;
+import android.util.Range;
+import android.util.Rational;
 import android.util.Size;
 import android.view.Display;
 import android.view.HapticFeedbackConstants;
+import android.view.KeyEvent;
 import android.view.Surface;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
@@ -30,11 +34,17 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.camera.core.Camera;
+import androidx.camera.core.CameraControl;
 import androidx.camera.core.CameraSelector;
+import androidx.camera.core.ExposureState;
+import androidx.camera.core.FocusMeteringAction;
+import androidx.camera.core.FocusMeteringResult;
 import androidx.camera.core.ImageCapture;
 import androidx.camera.core.ImageCaptureException;
 import androidx.camera.core.ImageProxy;
+import androidx.camera.core.MeteringPoint;
 import androidx.camera.core.Preview;
+import androidx.camera.core.ZoomState;
 import androidx.camera.core.resolutionselector.AspectRatioStrategy;
 import androidx.camera.core.resolutionselector.ResolutionSelector;
 import androidx.camera.core.resolutionselector.ResolutionStrategy;
@@ -44,6 +54,7 @@ import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.lifecycle.LiveData;
 
 import com.example.retiredcam.R;
 import com.example.retiredcam.audio.SoundHelper;
@@ -58,6 +69,7 @@ import java.nio.ByteBuffer;
 import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Retired Camera activity: permissions, CameraX binding, blind capture flow and UI orchestration.
@@ -69,6 +81,9 @@ public class MainActivity extends AppCompatActivity {
     private static final int FLASH_AUTO = 2;
     private static final long BADGE_VISIBLE_MS = 1500L;
     private static final long BADGE_FADE_OUT_MS = 180L;
+    private static final float[] ZOOM_RATIOS = {1.0f, 1.5f, 2.0f};
+    private static final String STATE_PREFS = "retired_camera_state";
+    private static final String KEY_FRAME_COUNTER = "frame_counter";
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Random random = new Random();
@@ -87,8 +102,17 @@ public class MainActivity extends AppCompatActivity {
     private ImageView thumbnailButton;
     private TextView flashLabel;
     private TextView lensLabel;
+    private TextView hudFrameCounter;
+    private TextView hudExposure;
+    private TextView hudZoom;
+    private TextView evMinusButton;
+    private TextView evPlusButton;
+    private TextView zoomButton;
+    private FocusReticleView focusReticleView;
     private RevolverCylinderView revolverView;
 
+    private SharedPreferences statePrefs;
+    private int frameCounter;
     private SoundHelper soundHelper;
     private FilmProcessor filmProcessor;
     private ExecutorService processingExecutor;
@@ -96,11 +120,21 @@ public class MainActivity extends AppCompatActivity {
 
     private ProcessCameraProvider cameraProvider;
     private ImageCapture imageCapture;
+    private Camera activeCamera;
+    private CameraControl cameraControl;
+    private LiveData<ZoomState> zoomStateLiveData;
+    private ZoomState zoomState;
     private boolean cameraBound;
     private boolean cameraBindingInProgress;
     private int lensFacing = CameraSelector.LENS_FACING_BACK;
     private int flashMode = FLASH_OFF;
     private boolean hasFlashUnit;
+    private boolean exposureSupported;
+    private Range<Integer> exposureRange;
+    private float exposureStep;
+    private int exposureIndex;
+    private int zoomStepIndex;
+    private float currentZoomRatio = 1.0f;
     private boolean isCapturing;
     private boolean permissionRequestedThisSession;
     private boolean permissionPanelVisible;
@@ -119,6 +153,11 @@ public class MainActivity extends AppCompatActivity {
         bindViews();
         applySystemBarInsets();
         configureViews();
+        statePrefs = getSharedPreferences(STATE_PREFS, MODE_PRIVATE);
+        frameCounter = statePrefs.getInt(KEY_FRAME_COUNTER, 0);
+        updateFrameHud();
+        updateExposureUi();
+        updateZoomUi();
         soundHelper = new SoundHelper();
         filmProcessor = new FilmProcessor(getCacheDir());
         processingExecutor = Executors.newSingleThreadExecutor();
@@ -162,6 +201,19 @@ public class MainActivity extends AppCompatActivity {
         updateShutterEnabled();
     }
 
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        int keyCode = event.getKeyCode();
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                onShutterPressed();
+            }
+            // Consume both down and up (including repeats) so hardware shutter keys never change volume.
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
     private void bindViews() {
         rootView = findViewById(R.id.root);
         previewView = findViewById(R.id.previewView);
@@ -176,6 +228,13 @@ public class MainActivity extends AppCompatActivity {
         thumbnailButton = findViewById(R.id.thumbnailButton);
         flashLabel = findViewById(R.id.flashLabel);
         lensLabel = findViewById(R.id.lensLabel);
+        hudFrameCounter = findViewById(R.id.hudFrameCounter);
+        hudExposure = findViewById(R.id.hudExposure);
+        hudZoom = findViewById(R.id.hudZoom);
+        evMinusButton = findViewById(R.id.evMinusButton);
+        evPlusButton = findViewById(R.id.evPlusButton);
+        zoomButton = findViewById(R.id.zoomButton);
+        focusReticleView = findViewById(R.id.focusReticleView);
         revolverView = findViewById(R.id.revolverView);
     }
 
@@ -198,6 +257,10 @@ public class MainActivity extends AppCompatActivity {
         shutterButton.setOnClickListener(v -> onShutterPressed());
         thumbnailButton.setOnClickListener(v -> openLastPhoto());
         permissionAction.setOnClickListener(v -> onPermissionActionClicked());
+        evMinusButton.setOnClickListener(v -> adjustExposure(-1));
+        evPlusButton.setOnClickListener(v -> adjustExposure(1));
+        zoomButton.setOnClickListener(v -> cycleZoom());
+        focusReticleView.setOnFocusTapListener(this::handleTapToFocus);
 
         revolverView.setOnCylinderListener(new RevolverCylinderView.OnCylinderListener() {
             @Override
@@ -226,6 +289,7 @@ public class MainActivity extends AppCompatActivity {
         permissionPanelVisible = show;
         permissionPanel.setVisibility(show ? View.VISIBLE : View.GONE);
         if (show) {
+            focusReticleView.clear();
             boolean openSettings = permissionRequestedThisSession
                     && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA);
             permissionAction.setText(openSettings
@@ -306,9 +370,7 @@ public class MainActivity extends AppCompatActivity {
         int targetRotation = currentDisplayRotation();
 
         cameraProvider.unbindAll();
-        cameraBound = false;
-        imageCapture = null;
-        hasFlashUnit = false;
+        clearCameraReferences();
 
         boolean bound = tryBindUseCases(lensFacing, selector, targetRotation);
         if (!bound && lensFacing == CameraSelector.LENS_FACING_FRONT) {
@@ -321,16 +383,38 @@ public class MainActivity extends AppCompatActivity {
         cameraBindingInProgress = false;
         if (bound) {
             showPermissionPanel(false);
+            focusReticleView.clear();
             updateFlashUi();
             updateLensUi();
+            updateExposureUi();
+            updateZoomUi();
         } else {
-            cameraBound = false;
-            imageCapture = null;
-            hasFlashUnit = false;
+            clearCameraReferences();
             updateFlashUi();
+            updateExposureUi();
+            updateZoomUi();
             onCameraUnavailable();
         }
         updateShutterEnabled();
+    }
+
+    private void clearCameraReferences() {
+        if (zoomStateLiveData != null) {
+            zoomStateLiveData.removeObservers(this);
+            zoomStateLiveData = null;
+        }
+        zoomState = null;
+        activeCamera = null;
+        cameraControl = null;
+        cameraBound = false;
+        imageCapture = null;
+        hasFlashUnit = false;
+        exposureSupported = false;
+        exposureRange = null;
+        exposureStep = 0f;
+        exposureIndex = 0;
+        zoomStepIndex = 0;
+        currentZoomRatio = 1.0f;
     }
 
     private boolean tryBindUseCases(int facing, ResolutionSelector selector, int targetRotation) {
@@ -353,16 +437,170 @@ public class MainActivity extends AppCompatActivity {
                 : CameraSelector.DEFAULT_BACK_CAMERA;
         try {
             Camera camera = cameraProvider.bindToLifecycle(this, cameraSelector, preview, capture);
+            activeCamera = camera;
+            cameraControl = camera.getCameraControl();
             imageCapture = capture;
             lensFacing = facing;
             hasFlashUnit = camera.getCameraInfo().hasFlashUnit();
             capture.setFlashMode(effectiveCameraXFlashMode());
+            configureExposure(camera);
+            observeZoom(camera);
             cameraBound = true;
             return true;
         } catch (RuntimeException error) {
             Log.w(TAG, "Unable to bind camera lens " + facing, error);
             return false;
         }
+    }
+
+    private void configureExposure(Camera camera) {
+        zoomStepIndex = 0;
+        ExposureState state = camera.getCameraInfo().getExposureState();
+        exposureSupported = state.isExposureCompensationSupported();
+        if (exposureSupported) {
+            exposureRange = state.getExposureCompensationRange();
+            Rational step = state.getExposureCompensationStep();
+            exposureStep = step == null ? 0f : step.floatValue();
+            exposureIndex = clampExposureIndex(state.getExposureCompensationIndex());
+        } else {
+            exposureRange = null;
+            exposureStep = 0f;
+            exposureIndex = 0;
+        }
+    }
+
+    private int clampExposureIndex(int index) {
+        if (exposureRange == null) {
+            return index;
+        }
+        return Math.max(exposureRange.getLower(), Math.min(exposureRange.getUpper(), index));
+    }
+
+    private void observeZoom(Camera camera) {
+        if (zoomStateLiveData != null) {
+            zoomStateLiveData.removeObservers(this);
+        }
+        zoomStepIndex = 0;
+        zoomStateLiveData = camera.getCameraInfo().getZoomState();
+        zoomState = zoomStateLiveData.getValue();
+        currentZoomRatio = zoomState == null ? 1.0f : zoomState.getZoomRatio();
+        zoomStateLiveData.observe(this, state -> {
+            zoomState = state;
+            if (state != null) {
+                currentZoomRatio = state.getZoomRatio();
+            }
+            updateZoomUi();
+        });
+    }
+
+    private void handleTapToFocus(float x, float y) {
+        if (activeCamera == null || cameraControl == null || !cameraBound) {
+            return;
+        }
+        try {
+            MeteringPoint point = previewView.getMeteringPointFactory().createPoint(x, y);
+            FocusMeteringAction action = new FocusMeteringAction.Builder(
+                    point, FocusMeteringAction.FLAG_AF | FocusMeteringAction.FLAG_AE)
+                    .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                    .build();
+            ListenableFuture<FocusMeteringResult> focusFuture = cameraControl.startFocusAndMetering(action);
+            focusReticleView.showAt(x, y);
+            previewView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            focusFuture.addListener(() -> {
+                try {
+                    FocusMeteringResult result = focusFuture.get();
+                    if (!result.isFocusSuccessful()) {
+                        Log.d(TAG, "Focus completed without lock confirmation");
+                    }
+                } catch (Exception error) {
+                    Log.d(TAG, "Focus action ended without result", error);
+                }
+            }, ContextCompat.getMainExecutor(this));
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Unable to start focus and metering", error);
+        }
+    }
+
+    private void adjustExposure(int delta) {
+        if (cameraControl == null || !exposureSupported || exposureRange == null) {
+            Toast.makeText(this, R.string.exposure_unavailable, Toast.LENGTH_SHORT).show();
+            updateExposureUi();
+            return;
+        }
+        int next = clampExposureIndex(exposureIndex + delta);
+        if (next == exposureIndex) {
+            return;
+        }
+        exposureIndex = next;
+        try {
+            cameraControl.setExposureCompensationIndex(next);
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Unable to set exposure compensation", error);
+        }
+        updateExposureUi();
+    }
+
+    private void cycleZoom() {
+        if (cameraControl == null) {
+            Toast.makeText(this, R.string.zoom_unavailable, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        ZoomState state = zoomState;
+        if (state == null && zoomStateLiveData != null) {
+            state = zoomStateLiveData.getValue();
+        }
+        if (state == null) {
+            Toast.makeText(this, R.string.zoom_unavailable, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        zoomStepIndex = (zoomStepIndex + 1) % ZOOM_RATIOS.length;
+        float nominal = ZOOM_RATIOS[zoomStepIndex];
+        float target = Math.max(state.getMinZoomRatio(), Math.min(state.getMaxZoomRatio(), nominal));
+        if (Math.abs(target - state.getZoomRatio()) < 0.001f) {
+            currentZoomRatio = state.getZoomRatio();
+            updateZoomUi();
+            return;
+        }
+        try {
+            cameraControl.setZoomRatio(target);
+            currentZoomRatio = target;
+            soundHelper.playLensWhir();
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Unable to set zoom ratio", error);
+            Toast.makeText(this, R.string.zoom_unavailable, Toast.LENGTH_SHORT).show();
+        }
+        updateZoomUi();
+    }
+
+    private void updateFrameHud() {
+        hudFrameCounter.setText(getString(R.string.hud_frame_format, frameCounter));
+    }
+
+    private void updateExposureUi() {
+        if (!exposureSupported || exposureRange == null) {
+            hudExposure.setText(R.string.hud_ev_unsupported);
+            evMinusButton.setEnabled(false);
+            evPlusButton.setEnabled(false);
+            evMinusButton.setAlpha(0.35f);
+            evPlusButton.setAlpha(0.35f);
+            return;
+        }
+        hudExposure.setText(getString(R.string.hud_ev_format, exposureIndex * exposureStep));
+        boolean canDecrease = exposureIndex > exposureRange.getLower();
+        boolean canIncrease = exposureIndex < exposureRange.getUpper();
+        evMinusButton.setEnabled(canDecrease);
+        evPlusButton.setEnabled(canIncrease);
+        evMinusButton.setAlpha(canDecrease ? 1f : 0.35f);
+        evPlusButton.setAlpha(canIncrease ? 1f : 0.35f);
+    }
+
+    private void updateZoomUi() {
+        String zoomText = getString(R.string.hud_zoom_format, currentZoomRatio);
+        hudZoom.setText(zoomText);
+        zoomButton.setText(zoomText);
+        boolean available = cameraControl != null;
+        zoomButton.setEnabled(available);
+        zoomButton.setAlpha(available ? 1f : 0.35f);
     }
 
     @SuppressWarnings("deprecation")
@@ -378,7 +616,10 @@ public class MainActivity extends AppCompatActivity {
         if (isDestroyed()) {
             return;
         }
-        cameraBound = false;
+        clearCameraReferences();
+        updateFlashUi();
+        updateExposureUi();
+        updateZoomUi();
         updateShutterEnabled();
         Toast.makeText(this, R.string.camera_bind_failed, Toast.LENGTH_SHORT).show();
     }
@@ -613,6 +854,9 @@ public class MainActivity extends AppCompatActivity {
             oldThumbnail.recycle();
         }
 
+        frameCounter++;
+        statePrefs.edit().putInt(KEY_FRAME_COUNTER, frameCounter).apply();
+        updateFrameHud();
         showStyleBadge(capturedStyle);
 
         // The revealed chamber is the one just captured; advance both logical and visual cylinders.
@@ -709,6 +953,13 @@ public class MainActivity extends AppCompatActivity {
         if (styleBadge != null) {
             styleBadge.animate().cancel();
         }
+        if (zoomStateLiveData != null) {
+            zoomStateLiveData.removeObservers(this);
+            zoomStateLiveData = null;
+        }
+        zoomState = null;
+        activeCamera = null;
+        cameraControl = null;
         if (cameraProvider != null) {
             try {
                 cameraProvider.unbindAll();
@@ -719,6 +970,9 @@ public class MainActivity extends AppCompatActivity {
         }
         cameraBound = false;
         imageCapture = null;
+        if (focusReticleView != null) {
+            focusReticleView.clear();
+        }
         if (processingExecutor != null) {
             processingExecutor.shutdownNow();
         }
