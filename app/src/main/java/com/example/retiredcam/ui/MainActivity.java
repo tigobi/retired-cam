@@ -129,7 +129,7 @@ public class MainActivity extends AppCompatActivity {
 
     private final Paint previewFilterPaint = new Paint();
     private final ColorFilter[] previewFilters = new ColorFilter[FilmStyle.values().length];
-    private boolean liveMode;
+    private boolean liveMode = true;
     private Bitmap ghostBitmap;
     private int ghostLoadGeneration;
 
@@ -305,8 +305,8 @@ public class MainActivity extends AppCompatActivity {
         liveModeToggle.setOnClickListener(v -> toggleLiveMode());
 
         revolverView.setChamberStyles(chamberManager.getChambers());
-        revolverView.setLiveMode(false);
-        liveMode = false;
+        revolverView.setLiveMode(true);
+        liveMode = true;
         updateLiveModeUi();
         configureHeroCylinderLayout();
 
@@ -364,8 +364,8 @@ public class MainActivity extends AppCompatActivity {
 
     private void updateLiveModeUi() {
         liveIndicatorDot.setAlpha(liveMode ? 1f : 0.25f);
-        blindModeLabel.setTextColor(getColor(liveMode ? R.color.fg_muted : R.color.accent));
-        liveModeLabel.setTextColor(getColor(liveMode ? R.color.accent : R.color.fg_muted));
+        blindModeLabel.setTextColor(getColor(liveMode ? R.color.mode_inactive : R.color.accent));
+        liveModeLabel.setTextColor(getColor(liveMode ? R.color.accent : R.color.mode_inactive));
     }
 
     private void updateLivePreview() {

@@ -5,18 +5,18 @@ package com.example.retiredcam.logic;
  */
 public enum FilmStyle {
     CCD_2005("CCD 2005", "'05"),
-    WARM_FILM("WARM GOLD", "AU"),
-    COLD_NIGHT("CINE NIGHT", "CN"),
-    HARD_BW("HARD B&W", "BW"),
-    LOMO_CROSS("LOMO CROSS", "LM"),
+    WARM_FILM("WARM GOLD", "GOLD"),
+    COLD_NIGHT("CINE NIGHT", "CINE"),
+    HARD_BW("HARD B&W", "B&W"),
+    LOMO_CROSS("LOMO CROSS", "LOMO"),
     DOUBLE_EXPOSURE("DEFECT: DOUBLE EXP", "2\u00D7");
 
     private final String displayLabel;
-    private final String headstampCode;
+    private final String dialLabel;
 
-    FilmStyle(String displayLabel, String headstampCode) {
+    FilmStyle(String displayLabel, String dialLabel) {
         this.displayLabel = displayLabel;
-        this.headstampCode = headstampCode;
+        this.dialLabel = dialLabel;
     }
 
     public String getDisplayLabel() {
@@ -24,9 +24,9 @@ public enum FilmStyle {
     }
 
     /**
-     * Tiny brass-rim headstamp shown only in PEEK mode.
+     * Short uppercase label engraved inside a LIVE-mode cylinder chamber.
      */
-    public String getHeadstampCode() {
-        return headstampCode;
+    public String getDialLabel() {
+        return dialLabel;
     }
 }

@@ -84,6 +84,13 @@ public final class RevolverPhysics {
     }
 
     /**
+     * Counter-rotation needed inside a rotating cylinder so text drawn at a chamber stays upright.
+     */
+    public static float uprightLabelRotationDeg(float cylinderAngleDeg) {
+        return -normalizeAngle(cylinderAngleDeg);
+    }
+
+    /**
      * Direction of a physical chamber in view space, measured clockwise from 12 o'clock.
      */
     public static float chamberDirectionDeg(float cylinderAngleDeg, int chamberIndex) {

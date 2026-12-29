@@ -7,5 +7,6 @@
     <color name="fg">#F2F2F2</color>
     <color name="fg_muted">#9A9A9A</color>
     <color name="hud_fg">#D9F2F2F2</color>
+    <color name="mode_inactive">#66666B</color>
     <color name="black">#FF000000</color>
 </resources>
