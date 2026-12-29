@@ -59,14 +59,18 @@ public class RevolverCylinderView extends View {
     private static final int COLOR_BRASS_ACTIVE = 0xFFA68D5B;
     private static final int COLOR_BRASS_FIRED = 0xFF4E4534;
     private static final int COLOR_EXTRACTOR_GROOVE = 0xFF40372A;
-    private static final int COLOR_PRIMER_FILL = 0xFF3A3630;
+    private static final int COLOR_PRIMER_FILL = 0xFF1E1C19;
     private static final int COLOR_PRIMER_STROKE = 0xFF8A7957;
     private static final int COLOR_DENT = 0xFF0D0D0F;
     private static final int COLOR_ACTIVE_PRESSED_FILL = 0xFF2A1810;
     private static final int COLOR_ACCENT = 0xFFFF6B00;
-    private static final int COLOR_LABEL_LIVE_ACTIVE = 0xFFF4F4F6;
-    private static final int COLOR_LABEL_LIVE_INACTIVE = 0xFFB8B8C0;
+    private static final int COLOR_LABEL_LIVE_ACTIVE = 0xFFECE6D8;
+    private static final int COLOR_LABEL_LIVE_INACTIVE = 0xFFACA493;
     private static final int COLOR_INDICATOR_DOT = 0xFF66666B;
+    private static final float PRIMER_RADIUS_TO_BORE_RATIO = 0.54f;
+    private static final float LABEL_TEXT_SIZE_TO_BORE_RATIO = 0.24f;
+    private static final float LABEL_LETTER_SPACING = 0.08f;
+    private static final float LABEL_MAX_WIDTH_TO_INNER_PRIMER_RATIO = 1.65f;
 
     private final float density;
     private final float touchSlop;
@@ -116,6 +120,7 @@ public class RevolverCylinderView extends View {
     private float caseRimRadius;
     private float extractorGrooveRadius;
     private float primerRadius;
+    private float innerPrimerRadius;
     private float dentRadius;
     private float activeRingRadius;
     private float topFireHitRadius;
@@ -123,8 +128,10 @@ public class RevolverCylinderView extends View {
     private float pivotRadius;
     private float indicatorDotRadius;
     private float labelCenteredBaseline;
-    private float labelWithDotBaseline;
+    private float labelBaseTextSize;
+    private float labelMaxWidth;
     private float indicatorDotY;
+    private final float[] labelTextSizeByChamber = new float[RevolverPhysics.SECTOR_COUNT];
     private final float[] chamberLocalX = new float[RevolverPhysics.SECTOR_COUNT];
     private final float[] chamberLocalY = new float[RevolverPhysics.SECTOR_COUNT];
 
@@ -233,7 +240,8 @@ public class RevolverCylinderView extends View {
 
         labelPaint.setStyle(Paint.Style.FILL);
         labelPaint.setTextAlign(Paint.Align.CENTER);
-        labelPaint.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
+        labelPaint.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+        labelPaint.setLetterSpacing(LABEL_LETTER_SPACING);
         indicatorDotPaint.setStyle(Paint.Style.FILL);
         indicatorDotPaint.setColor(COLOR_INDICATOR_DOT);
     }
@@ -249,6 +257,7 @@ public class RevolverCylinderView extends View {
         for (int i = 0; i < chamberStyles.length; i++) {
             chamberStyles[i] = i < styles.length ? styles[i] : null;
         }
+        fitChamberLabelSizes();
         invalidate();
     }
 
@@ -412,7 +421,8 @@ public class RevolverCylinderView extends View {
         chamberRadius = radius * 0.235f;
         caseRimRadius = chamberRadius * 0.82f;
         extractorGrooveRadius = caseRimRadius * 0.88f;
-        primerRadius = caseRimRadius * 0.56f;
+        primerRadius = chamberRadius * PRIMER_RADIUS_TO_BORE_RATIO;
+        innerPrimerRadius = Math.max(0f, primerRadius - primerStrokePaint.getStrokeWidth());
         dentRadius = primerRadius * 0.36f;
         activeRingRadius = chamberRadius + 2.6f * density;
         topFireHitRadius = activeRingRadius + activeRingPaint.getStrokeWidth() * 0.5f + 2f * density;
@@ -424,12 +434,35 @@ public class RevolverCylinderView extends View {
         buildTopTick();
         buildChamberCoordinates();
 
-        labelPaint.setTextSize(chamberRadius * 0.46f);
+        labelBaseTextSize = chamberRadius * LABEL_TEXT_SIZE_TO_BORE_RATIO;
+        labelMaxWidth = innerPrimerRadius * LABEL_MAX_WIDTH_TO_INNER_PRIMER_RATIO;
+        fitChamberLabelSizes();
+        labelPaint.setTextSize(labelBaseTextSize);
         Paint.FontMetrics metrics = labelPaint.getFontMetrics();
-        float centeredBaseline = -(metrics.ascent + metrics.descent) * 0.5f;
-        labelCenteredBaseline = centeredBaseline;
-        labelWithDotBaseline = centeredBaseline - indicatorDotRadius * 2.0f;
-        indicatorDotY = labelWithDotBaseline + metrics.descent + indicatorDotRadius * 3.0f;
+        labelCenteredBaseline = -(metrics.ascent + metrics.descent) * 0.5f;
+        // Keep the spent dot tucked against the bottom of the dark primer, clear of the etch text.
+        indicatorDotY = Math.max(labelCenteredBaseline + metrics.descent + indicatorDotRadius * 3f,
+                innerPrimerRadius - indicatorDotRadius - 2f * density);
+    }
+
+    private void fitChamberLabelSizes() {
+        if (labelBaseTextSize <= 0f || labelMaxWidth <= 0f) {
+            return;
+        }
+        labelPaint.setTextSize(labelBaseTextSize);
+        for (int i = 0; i < chamberStyles.length; i++) {
+            FilmStyle style = chamberStyles[i];
+            if (style == null) {
+                labelTextSizeByChamber[i] = labelBaseTextSize;
+                continue;
+            }
+            float measured = labelPaint.measureText(style.getDialLabel());
+            if (measured > labelMaxWidth && measured > 0f) {
+                labelTextSizeByChamber[i] = labelBaseTextSize * labelMaxWidth / measured;
+            } else {
+                labelTextSizeByChamber[i] = labelBaseTextSize;
+            }
+        }
     }
 
     private void buildDialTicks() {
@@ -551,8 +584,8 @@ public class RevolverCylinderView extends View {
             FilmStyle style = chamberStyles[index];
             if (style != null) {
                 labelPaint.setColor(active ? COLOR_LABEL_LIVE_ACTIVE : COLOR_LABEL_LIVE_INACTIVE);
-                float baseline = spent ? labelWithDotBaseline : labelCenteredBaseline;
-                canvas.drawText(style.getDialLabel(), 0f, baseline, labelPaint);
+                labelPaint.setTextSize(labelTextSizeByChamber[index]);
+                canvas.drawText(style.getDialLabel(), 0f, labelCenteredBaseline, labelPaint);
                 if (spent) {
                     canvas.drawCircle(0f, indicatorDotY, indicatorDotRadius, indicatorDotPaint);
                 }
