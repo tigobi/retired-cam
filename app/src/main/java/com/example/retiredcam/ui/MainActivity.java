@@ -60,12 +60,14 @@ import com.example.retiredcam.R;
 import com.example.retiredcam.audio.SoundHelper;
 import com.example.retiredcam.camera.FilmProcessor;
 import com.example.retiredcam.camera.MediaStoreSaver;
+import com.example.retiredcam.camera.RollStore;
 import com.example.retiredcam.logic.ChamberManager;
 import com.example.retiredcam.logic.FilmStyle;
 import com.google.common.util.concurrent.ListenableFuture;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.List;
 import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -84,6 +86,7 @@ public class MainActivity extends AppCompatActivity {
     private static final float[] ZOOM_RATIOS = {1.0f, 1.5f, 2.0f};
     private static final String STATE_PREFS = "retired_camera_state";
     private static final String KEY_FRAME_COUNTER = "frame_counter";
+    private static final String KEY_ROLL_MODE = "roll_mode";
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Random random = new Random();
@@ -105,14 +108,22 @@ public class MainActivity extends AppCompatActivity {
     private TextView hudFrameCounter;
     private TextView hudExposure;
     private TextView hudZoom;
+    private TextView hudModeBadge;
     private TextView evMinusButton;
     private TextView evPlusButton;
     private TextView zoomButton;
+    private TextView modeToggleButton;
+    private TextView developButton;
+    private TextView rollCounterBadge;
     private FocusReticleView focusReticleView;
     private RevolverCylinderView revolverView;
 
     private SharedPreferences statePrefs;
+    private RollStore rollStore;
     private int frameCounter;
+    private int rollCount;
+    private boolean rollMode;
+    private boolean rollExportInProgress;
     private SoundHelper soundHelper;
     private FilmProcessor filmProcessor;
     private ExecutorService processingExecutor;
@@ -153,10 +164,14 @@ public class MainActivity extends AppCompatActivity {
         applySystemBarInsets();
         configureViews();
         statePrefs = getSharedPreferences(STATE_PREFS, MODE_PRIVATE);
+        rollStore = new RollStore(this);
         frameCounter = statePrefs.getInt(KEY_FRAME_COUNTER, 0);
+        rollMode = statePrefs.getBoolean(KEY_ROLL_MODE, false);
+        rollCount = rollStore.count();
         updateFrameHud();
         updateExposureUi();
         updateZoomUi();
+        updateModeUi();
         soundHelper = new SoundHelper();
         filmProcessor = new FilmProcessor(getCacheDir());
         processingExecutor = Executors.newSingleThreadExecutor();
@@ -197,6 +212,10 @@ public class MainActivity extends AppCompatActivity {
         } else if (permissionRequestedThisSession) {
             showPermissionPanel(true);
         }
+        if (rollStore != null) {
+            rollCount = rollStore.count();
+            updateModeUi();
+        }
         updateShutterEnabled();
     }
 
@@ -230,9 +249,13 @@ public class MainActivity extends AppCompatActivity {
         hudFrameCounter = findViewById(R.id.hudFrameCounter);
         hudExposure = findViewById(R.id.hudExposure);
         hudZoom = findViewById(R.id.hudZoom);
+        hudModeBadge = findViewById(R.id.hudModeBadge);
         evMinusButton = findViewById(R.id.evMinusButton);
         evPlusButton = findViewById(R.id.evPlusButton);
         zoomButton = findViewById(R.id.zoomButton);
+        modeToggleButton = findViewById(R.id.modeToggleButton);
+        developButton = findViewById(R.id.developButton);
+        rollCounterBadge = findViewById(R.id.rollCounterBadge);
         focusReticleView = findViewById(R.id.focusReticleView);
         revolverView = findViewById(R.id.revolverView);
     }
@@ -260,6 +283,8 @@ public class MainActivity extends AppCompatActivity {
         evPlusButton.setOnClickListener(v -> adjustExposure(1));
         zoomButton.setOnClickListener(v -> cycleZoom());
         focusReticleView.setOnFocusTapListener(this::handleTapToFocus);
+        modeToggleButton.setOnClickListener(v -> toggleShootingMode());
+        developButton.setOnClickListener(v -> developRoll(false));
 
         revolverView.setOnCylinderListener(new RevolverCylinderView.OnCylinderListener() {
             @Override
@@ -624,7 +649,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void toggleLens() {
-        if (isCapturing || cameraBindingInProgress) {
+        if (isCapturing || cameraBindingInProgress || rollExportInProgress) {
             return;
         }
         lensFacing = lensFacing == CameraSelector.LENS_FACING_BACK
@@ -693,12 +718,13 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void updateShutterEnabled() {
-        boolean canShoot = hasCameraPermission() && cameraBound && !isCapturing && !permissionPanelVisible;
+        boolean canShoot = hasCameraPermission() && cameraBound && !isCapturing
+                && !permissionPanelVisible && !rollExportInProgress;
         shutterButton.setEnabled(canShoot);
     }
 
     private void onShutterPressed() {
-        if (isCapturing) {
+        if (isCapturing || rollExportInProgress) {
             return;
         }
         if (!hasCameraPermission()) {
@@ -715,16 +741,19 @@ public class MainActivity extends AppCompatActivity {
         chamberManager.setChamber(selectedChamber);
         final FilmStyle capturedStyle = chamberManager.getCurrentStyle();
         final boolean mirror = lensFacing == CameraSelector.LENS_FACING_FRONT;
+        final boolean intoRoll = rollMode;
+        final long captureTimeMillis = System.currentTimeMillis();
 
         isCapturing = true;
         playShutterFeedback();
         updateShutterEnabled();
+        updateModeUi();
 
         try {
             capture.takePicture(processingExecutor, new ImageCapture.OnImageCapturedCallback() {
                 @Override
                 public void onCaptureSuccess(@NonNull ImageProxy image) {
-                    processCapturedImage(image, capturedStyle, mirror);
+                    processCapturedImage(image, capturedStyle, mirror, intoRoll, captureTimeMillis);
                 }
 
                 @Override
@@ -764,7 +793,8 @@ public class MainActivity extends AppCompatActivity {
      * Runs on the processing executor. ImageProxy is owned by this callback and is always closed
      * in the finally block that protects conversion.
      */
-    private void processCapturedImage(ImageProxy image, FilmStyle style, boolean mirrorHorizontally) {
+    private void processCapturedImage(ImageProxy image, FilmStyle style, boolean mirrorHorizontally,
+                                      boolean intoRoll, long captureTimeMillis) {
         int rotationDegrees;
         Bitmap source = null;
         try {
@@ -786,11 +816,18 @@ public class MainActivity extends AppCompatActivity {
         Bitmap nextThumbnail = null;
         try {
             processed = filmProcessor.process(source, rotationDegrees, mirrorHorizontally, style);
-            MediaStoreSaver.saveTagged(getApplicationContext(), processed, style.name());
-            nextThumbnail = createThumbnail(processed);
-            final Bitmap thumbnail = nextThumbnail;
-            nextThumbnail = null;
-            runOnUiThread(() -> onPhotoSaved(thumbnail, style));
+            if (intoRoll) {
+                rollStore.saveFrame(processed, style.name(), captureTimeMillis);
+                final int updatedCount = rollStore.count();
+                runOnUiThread(() -> onRollFrameSaved(updatedCount));
+            } else {
+                MediaStoreSaver.saveTagged(
+                        getApplicationContext(), processed, style.name(), captureTimeMillis);
+                nextThumbnail = createThumbnail(processed);
+                final Bitmap thumbnail = nextThumbnail;
+                nextThumbnail = null;
+                runOnUiThread(() -> onPhotoSaved(thumbnail, style));
+            }
         } catch (IOException error) {
             Log.e(TAG, "Unable to save photo", error);
             postCaptureError(R.string.save_failed);
@@ -846,8 +883,7 @@ public class MainActivity extends AppCompatActivity {
         }
         Bitmap oldThumbnail = thumbnailBitmap;
         thumbnailBitmap = newThumbnail;
-        thumbnailButton.setImageBitmap(newThumbnail);
-        thumbnailButton.setContentDescription(getString(R.string.cd_gallery));
+        updateThumbnailDisplay();
         if (oldThumbnail != null && oldThumbnail != newThumbnail && !oldThumbnail.isRecycled()) {
             oldThumbnail.recycle();
         }
@@ -862,7 +898,30 @@ public class MainActivity extends AppCompatActivity {
         revolverView.advanceOneChamber();
 
         isCapturing = false;
+        updateModeUi();
         updateShutterEnabled();
+    }
+
+    private void onRollFrameSaved(int updatedCount) {
+        if (isDestroyed()) {
+            return;
+        }
+        rollCount = updatedCount;
+        frameCounter++;
+        statePrefs.edit().putInt(KEY_FRAME_COUNTER, frameCounter).apply();
+        updateFrameHud();
+
+        // Blind mode never reveals the style badge; only the private roll counter moves.
+        chamberManager.advance();
+        revolverView.advanceOneChamber();
+
+        isCapturing = false;
+        updateModeUi();
+        if (rollCount >= RollStore.ROLL_CAPACITY) {
+            developRoll(true);
+        } else {
+            updateShutterEnabled();
+        }
     }
 
     private void showStyleBadge(FilmStyle style) {
@@ -910,11 +969,12 @@ public class MainActivity extends AppCompatActivity {
         }
         Toast.makeText(this, messageRes, Toast.LENGTH_SHORT).show();
         isCapturing = false;
+        updateModeUi();
         updateShutterEnabled();
     }
 
     private void requestReload() {
-        if (isCapturing) {
+        if (isCapturing || rollExportInProgress) {
             return;
         }
         chamberManager.shuffle(random);
@@ -922,7 +982,119 @@ public class MainActivity extends AppCompatActivity {
         soundHelper.playReload();
     }
 
+    private void toggleShootingMode() {
+        if (isCapturing || rollExportInProgress) {
+            return;
+        }
+        rollMode = !rollMode;
+        statePrefs.edit().putBoolean(KEY_ROLL_MODE, rollMode).apply();
+        rollCount = rollStore.count();
+        updateModeUi();
+        updateShutterEnabled();
+    }
+
+    private void updateModeUi() {
+        String modeLabel = getString(rollMode ? R.string.hud_mode_roll : R.string.hud_mode_instant);
+        modeToggleButton.setText(modeLabel);
+        hudModeBadge.setText(modeLabel);
+
+        boolean busy = isCapturing || rollExportInProgress;
+        modeToggleButton.setEnabled(!busy);
+        modeToggleButton.setAlpha(busy ? 0.45f : 1f);
+
+        developButton.setVisibility(rollMode ? View.VISIBLE : View.GONE);
+        boolean canDevelop = rollMode && !busy && rollCount > 0;
+        developButton.setEnabled(canDevelop);
+        developButton.setAlpha(canDevelop ? 1f : 0.45f);
+
+        updateThumbnailDisplay();
+    }
+
+    private void updateThumbnailDisplay() {
+        if (rollMode) {
+            thumbnailButton.setImageDrawable(null);
+            thumbnailButton.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            rollCounterBadge.setVisibility(View.VISIBLE);
+            rollCounterBadge.setText(getString(R.string.roll_counter_format, rollCount));
+            thumbnailButton.setContentDescription(getString(R.string.cd_roll_counter, rollCount));
+        } else {
+            rollCounterBadge.setVisibility(View.GONE);
+            if (thumbnailBitmap != null && !thumbnailBitmap.isRecycled()) {
+                thumbnailButton.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                thumbnailButton.setImageBitmap(thumbnailBitmap);
+                thumbnailButton.setContentDescription(getString(R.string.cd_gallery));
+            } else {
+                thumbnailButton.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+                thumbnailButton.setImageResource(R.drawable.ic_photo_placeholder);
+                thumbnailButton.setContentDescription(getString(R.string.cd_thumbnail_placeholder));
+            }
+        }
+    }
+
+    private void developRoll(boolean automaticallyTriggered) {
+        if (rollExportInProgress || isCapturing) {
+            return;
+        }
+        rollCount = rollStore.count();
+        if (rollCount <= 0) {
+            if (!automaticallyTriggered) {
+                Toast.makeText(this, R.string.roll_empty, Toast.LENGTH_SHORT).show();
+            }
+            updateModeUi();
+            return;
+        }
+
+        rollExportInProgress = true;
+        updateModeUi();
+        updateShutterEnabled();
+        Toast.makeText(this, automaticallyTriggered ? R.string.roll_full_developing : R.string.roll_developing,
+                Toast.LENGTH_SHORT).show();
+
+        processingExecutor.execute(() -> {
+            try {
+                List<Uri> exported = rollStore.exportAllToMediaStore(getApplicationContext());
+                final int exportedCount = exported.size();
+                runOnUiThread(() -> onRollDeveloped(exportedCount));
+            } catch (IOException | RuntimeException error) {
+                Log.e(TAG, "Unable to develop active roll", error);
+                runOnUiThread(this::onRollDevelopFailed);
+            }
+        });
+    }
+
+    private void onRollDeveloped(int exportedCount) {
+        if (isDestroyed()) {
+            return;
+        }
+        rollExportInProgress = false;
+        rollCount = rollStore.count();
+        updateModeUi();
+        updateShutterEnabled();
+        if (exportedCount > 0) {
+            Toast.makeText(this, getString(R.string.roll_developed_toast, exportedCount),
+                    Toast.LENGTH_SHORT).show();
+            Intent intent = new Intent(this, GalleryActivity.class);
+            intent.putExtra(GalleryActivity.EXTRA_DEVELOPED_COUNT, exportedCount);
+            intent.putExtra(GalleryActivity.EXTRA_CONTACT_PROMPT, true);
+            startActivity(intent);
+        }
+    }
+
+    private void onRollDevelopFailed() {
+        if (isDestroyed()) {
+            return;
+        }
+        rollExportInProgress = false;
+        rollCount = rollStore.count();
+        updateModeUi();
+        updateShutterEnabled();
+        Toast.makeText(this, R.string.roll_develop_failed, Toast.LENGTH_SHORT).show();
+    }
+
     private void openGallery() {
+        if (rollExportInProgress) {
+            return;
+        }
         try {
             startActivity(new Intent(this, GalleryActivity.class));
         } catch (ActivityNotFoundException error) {

@@ -56,6 +56,8 @@ import java.util.concurrent.Executors;
 public class GalleryActivity extends AppCompatActivity {
     private static final String TAG = "RetiredGallery";
     private static final int GRID_COLUMNS = 3;
+    public static final String EXTRA_DEVELOPED_COUNT = "extra_developed_count";
+    public static final String EXTRA_CONTACT_PROMPT = "extra_contact_prompt";
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final List<GalleryPhoto> photos = new ArrayList<>();
@@ -67,6 +69,9 @@ public class GalleryActivity extends AppCompatActivity {
     private TextView gallerySheetButton;
     private TextView galleryGenerateButton;
     private View galleryEmpty;
+    private View developedPromptBar;
+    private TextView developedPromptText;
+    private TextView developedPromptButton;
     private View detailContainer;
     private ViewPager2 detailPager;
     private ProgressBar detailProgress;
@@ -83,6 +88,8 @@ public class GalleryActivity extends AppCompatActivity {
     private boolean detailVisible;
     private boolean selectionMode;
     private boolean generatingSheet;
+    private int pendingDevelopedPromptCount;
+    private int developedRollFrameCount;
     private int loadGeneration;
     private int infoGeneration;
 
@@ -96,6 +103,13 @@ public class GalleryActivity extends AppCompatActivity {
         bindViews();
         applyInsets();
         registerDeleteLauncher();
+
+        int developedCount = getIntent().getIntExtra(EXTRA_DEVELOPED_COUNT, 0);
+        boolean promptRequested = getIntent().getBooleanExtra(EXTRA_CONTACT_PROMPT, false);
+        if (promptRequested && developedCount > 0) {
+            pendingDevelopedPromptCount = developedCount;
+            developedRollFrameCount = developedCount;
+        }
 
         galleryGrid.setLayoutManager(new GridLayoutManager(this, GRID_COLUMNS));
         galleryGrid.setHasFixedSize(true);
@@ -138,6 +152,7 @@ public class GalleryActivity extends AppCompatActivity {
         findViewById(R.id.detailDeleteButton).setOnClickListener(v -> deleteCurrentPhoto());
         gallerySheetButton.setOnClickListener(v -> onSheetActionClicked());
         galleryGenerateButton.setOnClickListener(v -> generateFromSelection());
+        developedPromptButton.setOnClickListener(v -> generateFromDevelopedRoll());
         updateSelectionUi();
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -155,6 +170,9 @@ public class GalleryActivity extends AppCompatActivity {
         gallerySheetButton = findViewById(R.id.gallerySheetButton);
         galleryGenerateButton = findViewById(R.id.galleryGenerateButton);
         galleryEmpty = findViewById(R.id.galleryEmpty);
+        developedPromptBar = findViewById(R.id.developedPromptBar);
+        developedPromptText = findViewById(R.id.developedPromptText);
+        developedPromptButton = findViewById(R.id.developedPromptButton);
         detailContainer = findViewById(R.id.detailContainer);
         detailPager = findViewById(R.id.detailPager);
         detailProgress = findViewById(R.id.detailProgress);
@@ -238,6 +256,12 @@ public class GalleryActivity extends AppCompatActivity {
         galleryGrid.setVisibility(empty ? View.GONE : View.VISIBLE);
         updateSelectionUi();
 
+        if (pendingDevelopedPromptCount > 0 && !empty && !detailVisible) {
+            int developedCount = pendingDevelopedPromptCount;
+            pendingDevelopedPromptCount = 0;
+            showDevelopedPrompt(developedCount);
+        }
+
         if (pendingOpenDetailUri != null) {
             Uri target = pendingOpenDetailUri;
             pendingOpenDetailUri = null;
@@ -278,11 +302,34 @@ public class GalleryActivity extends AppCompatActivity {
         }
     }
 
+    private void showDevelopedPrompt(int developedCount) {
+        developedPromptBar.setVisibility(View.VISIBLE);
+        developedPromptText.setText(getString(R.string.developed_prompt_format, developedCount));
+        developedPromptButton.setVisibility(developedCount >= 4 ? View.VISIBLE : View.GONE);
+    }
+
+    private void hideDevelopedPrompt() {
+        developedPromptBar.setVisibility(View.GONE);
+    }
+
+    private void generateFromDevelopedRoll() {
+        int available = Math.min(developedRollFrameCount, photos.size());
+        int count = Math.min(6, available);
+        if (count < 4) {
+            Toast.makeText(this, R.string.contact_sheet_need_four, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        List<GalleryPhoto> chosen = new ArrayList<>(photos.subList(0, count));
+        hideDevelopedPrompt();
+        generateContactSheet(chosen);
+    }
+
     private void enterSelectionMode() {
         if (photos.size() < 4) {
             Toast.makeText(this, R.string.contact_sheet_need_four, Toast.LENGTH_SHORT).show();
             return;
         }
+        hideDevelopedPrompt();
         selectionMode = true;
         selectedPositions.clear();
         gridAdapter.setSelection(selectedPositions, true);
@@ -581,6 +628,7 @@ public class GalleryActivity extends AppCompatActivity {
         }
         int currentDetailIndex = detailPager.getCurrentItem();
         photos.remove(index);
+        hideDevelopedPrompt();
         if (selectionMode) {
             exitSelectionMode();
         }

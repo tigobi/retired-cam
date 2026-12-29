@@ -106,6 +106,27 @@
                 android:textColor="@color/fg_muted"
                 android:textSize="11sp" />
         </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/modeToggleButton"
+                style="@style/HudModePill"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:clickable="true"
+                android:contentDescription="@string/cd_toggle_mode"
+                android:focusable="true"
+                android:foreground="?attr/selectableItemBackground"
+                android:gravity="center"
+                android:minWidth="56dp"
+                android:text="@string/hud_mode_instant" />
+        </LinearLayout>
     </LinearLayout>
 
     <com.example.retiredcam.ui.PreviewFrameLayout
@@ -191,6 +212,30 @@
                 android:layout_marginEnd="12dp"
                 android:gravity="end"
                 android:text="@string/hud_frame_initial" />
+
+            <TextView
+                android:id="@+id/developButton"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_gravity="top|end"
+                android:layout_marginTop="40dp"
+                android:layout_marginEnd="12dp"
+                android:background="@drawable/bg_action_button"
+                android:clickable="true"
+                android:focusable="true"
+                android:fontFamily="monospace"
+                android:foreground="?attr/selectableItemBackground"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:letterSpacing="0.07"
+                android:minWidth="72dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:text="@string/develop_action"
+                android:textColor="@color/bg"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
 
             <LinearLayout
                 android:layout_width="wrap_content"
@@ -365,6 +410,28 @@
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent" />
+
+        <TextView
+            android:id="@+id/rollCounterBadge"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:background="@color/surface"
+            android:clickable="false"
+            android:focusable="false"
+            android:fontFamily="monospace"
+            android:gravity="center"
+            android:importantForAccessibility="no"
+            android:includeFontPadding="false"
+            android:letterSpacing="0.04"
+            android:text="@string/roll_initial"
+            android:textColor="@color/accent"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:visibility="gone"
+            app:layout_constraintBottom_toBottomOf="@id/thumbnailButton"
+            app:layout_constraintEnd_toEndOf="@id/thumbnailButton"
+            app:layout_constraintStart_toStartOf="@id/thumbnailButton"
+            app:layout_constraintTop_toTopOf="@id/thumbnailButton" />
 
         <ImageButton
             android:id="@+id/shutterButton"
