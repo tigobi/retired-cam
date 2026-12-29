@@ -1,17 +1,21 @@
 package com.example.retiredcam.ui;
 
 import android.Manifest;
+import android.app.Dialog;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.ImageFormat;
 import android.graphics.Paint;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -26,7 +30,10 @@ import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
 import android.view.Surface;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
+import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -68,6 +75,7 @@ import com.example.retiredcam.camera.MediaStoreSaver;
 import com.example.retiredcam.camera.RollStore;
 import com.example.retiredcam.logic.ChamberManager;
 import com.example.retiredcam.logic.FilmStyle;
+import com.example.retiredcam.logic.ResolutionPreset;
 import com.google.common.util.concurrent.ListenableFuture;
 
 import java.io.File;
@@ -90,9 +98,11 @@ public class MainActivity extends AppCompatActivity {
     private static final long BADGE_VISIBLE_MS = 1500L;
     private static final long BADGE_FADE_OUT_MS = 180L;
     private static final float[] ZOOM_RATIOS = {1.0f, 1.5f, 2.0f};
-    private static final String STATE_PREFS = "retired_camera_state";
+    private static final String STATE_PREFS = ResolutionPreset.PREFS_NAME;
     private static final String KEY_FRAME_COUNTER = "frame_counter";
     private static final String KEY_ROLL_MODE = "roll_mode";
+    private static final String KEY_HAS_SEEN_GUIDE = "has_seen_guide";
+    private static final String KEY_GUIDE_REOPEN_PENDING = "guide_reopen_pending";
     private static final float HERO_VISIBLE_FRACTION = 0.55f;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -107,7 +117,9 @@ public class MainActivity extends AppCompatActivity {
     private TextView permissionAction;
     private ImageButton flashButton;
     private ImageButton lensButton;
+    private ImageButton helpButton;
     private ImageView thumbnailButton;
+    private TextView hudResolution;
     private TextView hudFrameCounter;
     private TextView hudExposure;
     private TextView hudZoom;
@@ -169,9 +181,21 @@ public class MainActivity extends AppCompatActivity {
     private int badgeToken;
     private Runnable pendingBadgeHide;
 
+    private ResolutionPreset resolutionPreset = ResolutionPreset.P480;
+    private Dialog guideDialog;
+    private boolean deferCameraUntilGuideDismissed;
+    private boolean switchingGuideLanguage;
+
+    @Override
+    protected void attachBaseContext(Context newBase) {
+        LocaleManager.applySavedLocale(newBase);
+        super.attachBaseContext(newBase);
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        LocaleManager.applySavedLocale(this);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_main);
 
@@ -183,6 +207,9 @@ public class MainActivity extends AppCompatActivity {
         frameCounter = statePrefs.getInt(KEY_FRAME_COUNTER, 0);
         rollMode = statePrefs.getBoolean(KEY_ROLL_MODE, false);
         rollCount = rollStore.count();
+        resolutionPreset = ResolutionPreset.fromStoredName(
+                statePrefs.getString(ResolutionPreset.PREF_KEY, null));
+        updateResolutionUi();
         updateFrameHud();
         updateExposureUi();
         updateZoomUi();
@@ -208,6 +235,19 @@ public class MainActivity extends AppCompatActivity {
         updateLensUi();
         updateShutterEnabled();
 
+        boolean reopenGuide = statePrefs.getBoolean(KEY_GUIDE_REOPEN_PENDING, false);
+        if (reopenGuide) {
+            statePrefs.edit().putBoolean(KEY_GUIDE_REOPEN_PENDING, false).apply();
+        }
+        boolean hasSeenGuide = statePrefs.getBoolean(KEY_HAS_SEEN_GUIDE, false);
+        if (!hasSeenGuide || reopenGuide) {
+            showGuideDialog(true);
+        } else {
+            startCameraOrRequestPermission();
+        }
+    }
+
+    private void startCameraOrRequestPermission() {
         if (hasCameraPermission()) {
             showPermissionPanel(false);
             startCamera();
@@ -220,13 +260,15 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (hasCameraPermission()) {
-            showPermissionPanel(false);
-            if (!cameraBound && !cameraBindingInProgress) {
-                startCamera();
+        if (!deferCameraUntilGuideDismissed) {
+            if (hasCameraPermission()) {
+                showPermissionPanel(false);
+                if (!cameraBound && !cameraBindingInProgress) {
+                    startCamera();
+                }
+            } else if (permissionRequestedThisSession) {
+                showPermissionPanel(true);
             }
-        } else if (permissionRequestedThisSession) {
-            showPermissionPanel(true);
         }
         if (rollStore != null) {
             rollCount = rollStore.count();
@@ -257,7 +299,9 @@ public class MainActivity extends AppCompatActivity {
         permissionAction = findViewById(R.id.permissionAction);
         flashButton = findViewById(R.id.flashButton);
         lensButton = findViewById(R.id.lensButton);
+        helpButton = findViewById(R.id.helpButton);
         thumbnailButton = findViewById(R.id.thumbnailButton);
+        hudResolution = findViewById(R.id.hudResolution);
         doubleExposureGhost = findViewById(R.id.doubleExposureGhost);
         previewVignette = findViewById(R.id.previewVignette);
         liveModeToggle = findViewById(R.id.liveModeToggle);
@@ -293,6 +337,8 @@ public class MainActivity extends AppCompatActivity {
 
         flashButton.setOnClickListener(v -> cycleFlashMode());
         lensButton.setOnClickListener(v -> toggleLens());
+        helpButton.setOnClickListener(v -> showGuideDialog(false));
+        hudResolution.setOnClickListener(v -> cycleResolutionPreset());
         shoulderReloadButton.setOnClickListener(v -> requestReload());
         thumbnailButton.setOnClickListener(v -> openGallery());
         permissionAction.setOnClickListener(v -> onPermissionActionClicked());
@@ -366,6 +412,94 @@ public class MainActivity extends AppCompatActivity {
         liveIndicatorDot.setAlpha(liveMode ? 1f : 0.25f);
         blindModeLabel.setTextColor(getColor(liveMode ? R.color.mode_inactive : R.color.accent));
         liveModeLabel.setTextColor(getColor(liveMode ? R.color.accent : R.color.mode_inactive));
+    }
+
+    private void updateResolutionUi() {
+        if (hudResolution == null) {
+            return;
+        }
+        String label = resolutionPreset.getLabel();
+        hudResolution.setText(label);
+        hudResolution.setContentDescription(getString(R.string.cd_resolution_format, label));
+    }
+
+    private void cycleResolutionPreset() {
+        resolutionPreset = resolutionPreset.next();
+        statePrefs.edit().putString(ResolutionPreset.PREF_KEY, resolutionPreset.name()).apply();
+        updateResolutionUi();
+        if (soundHelper != null) {
+            soundHelper.playTick();
+        }
+        hudResolution.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+    }
+
+    private void showGuideDialog(boolean deferCamera) {
+        if (guideDialog != null && guideDialog.isShowing()) {
+            return;
+        }
+        if (deferCamera) {
+            deferCameraUntilGuideDismissed = true;
+        }
+        if (statePrefs != null) {
+            statePrefs.edit().putBoolean(KEY_HAS_SEEN_GUIDE, true).apply();
+        }
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        View content = getLayoutInflater().inflate(
+                R.layout.dialog_guide, new FrameLayout(this), false);
+        dialog.setContentView(content);
+        dialog.setCancelable(true);
+        dialog.setCanceledOnTouchOutside(true);
+
+        final View languageToggle = content.findViewById(R.id.guideLanguageToggle);
+        final TextView langEn = content.findViewById(R.id.guideLangEn);
+        final TextView langRu = content.findViewById(R.id.guideLangRu);
+        final TextView dismiss = content.findViewById(R.id.guideDismissButton);
+        updateGuideLanguageUi(langEn, langRu);
+
+        languageToggle.setOnClickListener(v -> {
+            if (switchingGuideLanguage) {
+                return;
+            }
+            switchingGuideLanguage = true;
+            String current = LocaleManager.currentLanguage(MainActivity.this);
+            String next = LocaleManager.LANG_RU.equals(current)
+                    ? LocaleManager.LANG_EN : LocaleManager.LANG_RU;
+            if (statePrefs != null) {
+                statePrefs.edit().putBoolean(KEY_GUIDE_REOPEN_PENDING, true).apply();
+            }
+            LocaleManager.setLanguage(MainActivity.this, next);
+        });
+        dismiss.setOnClickListener(v -> dialog.dismiss());
+        dialog.setOnDismissListener(d -> {
+            if (guideDialog == dialog) {
+                guideDialog = null;
+            }
+            if (switchingGuideLanguage || isFinishing() || isDestroyed()) {
+                return;
+            }
+            if (deferCameraUntilGuideDismissed) {
+                deferCameraUntilGuideDismissed = false;
+                startCameraOrRequestPermission();
+            }
+        });
+
+        guideDialog = dialog;
+        dialog.show();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setDimAmount(0.78f);
+            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private void updateGuideLanguageUi(TextView langEn, TextView langRu) {
+        boolean russian = LocaleManager.LANG_RU.equals(LocaleManager.currentLanguage(this));
+        langEn.setTextColor(getColor(russian ? R.color.mode_inactive : R.color.accent));
+        langRu.setTextColor(getColor(russian ? R.color.accent : R.color.mode_inactive));
     }
 
     private void updateLivePreview() {
@@ -611,7 +745,8 @@ public class MainActivity extends AppCompatActivity {
         ResolutionSelector selector = new ResolutionSelector.Builder()
                 .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
                 .setResolutionStrategy(new ResolutionStrategy(
-                        new Size(640, 480),
+                        new Size(ResolutionPreset.P1080.getLandscapeWidth(),
+                                ResolutionPreset.P1080.getLandscapeHeight()),
                         ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
                 .build();
         int targetRotation = currentDisplayRotation();
@@ -966,6 +1101,8 @@ public class MainActivity extends AppCompatActivity {
         final boolean mirror = lensFacing == CameraSelector.LENS_FACING_FRONT;
         final boolean intoRoll = rollMode;
         final long captureTimeMillis = System.currentTimeMillis();
+        final ResolutionPreset capturePreset = resolutionPreset;
+        final boolean liveAtTrigger = liveMode;
         if (intoRoll) {
             hideStyleBadgeImmediately();
         }
@@ -975,15 +1112,21 @@ public class MainActivity extends AppCompatActivity {
         updateShutterEnabled();
         updateModeUi();
 
-        // Instant mechanical advance: the next chamber is indexed before any file callback.
-        chamberManager.advance();
-        revolverView.advanceOneChamber();
+        // Instant mechanical advance before any file callback: LIVE steps +1, BLIND jumps 2-5.
+        if (liveAtTrigger) {
+            chamberManager.advance();
+            revolverView.advanceOneChamber();
+        } else {
+            int blindJump = chamberManager.advanceBlind(random);
+            revolverView.advanceByChambers(blindJump);
+        }
 
         try {
             capture.takePicture(processingExecutor, new ImageCapture.OnImageCapturedCallback() {
                 @Override
                 public void onCaptureSuccess(@NonNull ImageProxy image) {
-                    processCapturedImage(image, capturedStyle, mirror, intoRoll, captureTimeMillis);
+                    processCapturedImage(image, capturedStyle, mirror, intoRoll, captureTimeMillis,
+                            capturePreset);
                 }
 
                 @Override
@@ -1023,7 +1166,8 @@ public class MainActivity extends AppCompatActivity {
      * in the finally block that protects conversion.
      */
     private void processCapturedImage(ImageProxy image, FilmStyle style, boolean mirrorHorizontally,
-                                      boolean intoRoll, long captureTimeMillis) {
+                                      boolean intoRoll, long captureTimeMillis,
+                                      ResolutionPreset capturePreset) {
         int rotationDegrees;
         Bitmap source = null;
         try {
@@ -1044,7 +1188,8 @@ public class MainActivity extends AppCompatActivity {
         Bitmap processed = null;
         Bitmap nextThumbnail = null;
         try {
-            processed = filmProcessor.process(source, rotationDegrees, mirrorHorizontally, style);
+            processed = filmProcessor.process(
+                    source, rotationDegrees, mirrorHorizontally, style, capturePreset);
             if (intoRoll) {
                 rollStore.saveFrame(processed, style.name(), captureTimeMillis);
                 final int updatedCount = rollStore.count();
@@ -1169,7 +1314,7 @@ public class MainActivity extends AppCompatActivity {
             mainHandler.removeCallbacks(pendingBadgeHide);
         }
         styleBadge.animate().cancel();
-        styleBadge.setText(style.getDisplayLabel());
+        styleBadge.setText(StyleResources.label(this, style));
         styleBadge.setVisibility(View.VISIBLE);
         styleBadge.setAlpha(0f);
         styleBadge.setScaleX(0.94f);
@@ -1348,6 +1493,13 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (guideDialog != null) {
+            guideDialog.setOnDismissListener(null);
+            if (guideDialog.isShowing()) {
+                guideDialog.dismiss();
+            }
+            guideDialog = null;
+        }
         badgeToken++;
         if (pendingBadgeHide != null) {
             mainHandler.removeCallbacks(pendingBadgeHide);

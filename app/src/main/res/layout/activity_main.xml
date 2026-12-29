@@ -9,7 +9,7 @@
     android:clipToPadding="true"
     tools:context=".ui.MainActivity">
 
-    <!-- Compact top bar: roll thumbnail, flash, lens switch, shooting mode. -->
+    <!-- Compact top bar: roll thumbnail, flash, lens switch, guide help, shooting mode. -->
     <LinearLayout
         android:id="@+id/topBar"
         android:layout_width="0dp"
@@ -100,7 +100,25 @@
         <FrameLayout
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_weight="1">
+            android:layout_weight="0.8">
+
+            <ImageButton
+                android:id="@+id/helpButton"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_gravity="center"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/cd_help"
+                android:padding="12dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_help"
+                app:tint="@color/fg" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1.2">
 
             <TextView
                 android:id="@+id/modeToggleButton"
@@ -141,7 +159,7 @@
             android:layout_width="wrap_content"
             android:layout_height="36dp"
             android:layout_gravity="start|center_vertical"
-            android:layout_marginStart="14dp"
+            android:layout_marginStart="10dp"
             android:background="@drawable/bg_shoulder_toggle"
             android:clickable="true"
             android:contentDescription="@string/cd_toggle_live"
@@ -231,7 +249,7 @@
             android:layout_width="wrap_content"
             android:layout_height="36dp"
             android:layout_gravity="end|center_vertical"
-            android:layout_marginEnd="14dp"
+            android:layout_marginEnd="10dp"
             android:background="@drawable/bg_shoulder_toggle"
             android:clickable="true"
             android:contentDescription="@string/cd_reload"
@@ -329,7 +347,7 @@
 
             <TextView
                 android:id="@+id/hudResolution"
-                style="@style/HudText"
+                style="@style/HudResolutionPill"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="top|start"

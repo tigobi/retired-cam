@@ -11,10 +11,12 @@
     <string name="cd_flash">Cycle flash mode</string>
     <string name="cd_lens">Switch camera lens</string>
     <string name="cd_reload">Shuffle chambers and spin cylinder</string>
-    <string name="cd_gallery">Open last captured photo</string>
+    <string name="cd_gallery">Open roll gallery</string>
     <string name="cd_preview">Camera viewfinder</string>
     <string name="cd_thumbnail_placeholder">No photo captured yet</string>
     <string name="cd_cylinder">Revolver cylinder. Tap the top cartridge to fire, swipe to spin, tap a side chamber to select it, long press to reload.</string>
+    <string name="cd_help">Open field guide</string>
+    <string name="cd_resolution_format">Output resolution %1$s. Tap to change.</string>
 
     <string name="permission_title">VIEWFINDER OFFLINE</string>
     <string name="permission_message">Camera access is blocked. Grant permission to spin the cylinder and shoot.</string>
@@ -31,6 +33,7 @@
 
     <string name="hud_resolution">480P</string>
     <string name="hud_mode_instant">INSTANT</string>
+    <string name="hud_mode_roll">ROLL 12</string>
     <string name="hud_frame_initial">FRAME 0000</string>
     <string name="hud_frame_format">FRAME %04d</string>
     <string name="hud_ev_initial">EV 0.0</string>
@@ -40,12 +43,43 @@
     <string name="hud_zoom_format">%.1fX</string>
     <string name="ev_decrease">EV-</string>
     <string name="ev_increase">EV+</string>
+    <string name="zoom_control_label">ZOOM</string>
     <string name="cd_ev_decrease">Decrease exposure compensation</string>
     <string name="cd_ev_increase">Increase exposure compensation</string>
     <string name="cd_zoom_toggle">Cycle stepped zoom</string>
     <string name="cd_focus_area">Tap to focus and meter</string>
     <string name="exposure_unavailable">Exposure control unavailable on this lens.</string>
     <string name="zoom_unavailable">Zoom control unavailable.</string>
+    <string name="cd_toggle_mode">Toggle Instant or Roll 12 shooting mode</string>
+    <string name="mode_blind">BLIND</string>
+    <string name="mode_live">LIVE</string>
+    <string name="mode_divider">|</string>
+    <string name="cd_toggle_live">Toggle blind neutral preview or live filtered preview</string>
+    <string name="fire_prompt">TAP TO FIRE</string>
+    <string name="fire_arrow">↓</string>
+    <string name="develop_action">DEVELOP</string>
+    <string name="roll_initial">00/12</string>
+    <string name="roll_counter_format">%1$02d/12</string>
+    <string name="cd_roll_counter">Roll 12 pending frames: %1$d of 12</string>
+    <string name="roll_full_developing">ROLL 12 COMPLETE // DEVELOPING</string>
+    <string name="roll_developing">Developing roll…</string>
+    <string name="roll_empty">Roll is empty. Shoot a frame first.</string>
+    <string name="roll_develop_failed">Could not finish developing roll.</string>
+    <plurals name="roll_developed_toast">
+        <item quantity="one">Roll developed: %1$d frame</item>
+        <item quantity="other">Roll developed: %1$d frames</item>
+    </plurals>
+    <string name="developed_prompt_format">ROLL DEVELOPED // %1$d FRAMES</string>
+    <string name="developed_prompt_make">MAKE SHEET</string>
+
+    <string name="style_ccd_2005">CCD 2005</string>
+    <string name="style_warm_film">WARM GOLD</string>
+    <string name="style_cold_night">CINE NIGHT</string>
+    <string name="style_hard_bw">HARD B&amp;W</string>
+    <string name="style_lomo_cross">LOMO CROSS</string>
+    <string name="style_double_exposure">DEFECT: DOUBLE EXP</string>
+    <string name="style_contact_sheet">CONTACT SHEET</string>
+    <string name="style_unknown">UNKNOWN</string>
 
     <string name="gallery_title">ROLL GALLERY</string>
     <string name="gallery_empty">NO FRAMES YET\nSHOOT SOMETHING RAW</string>
@@ -76,29 +110,26 @@
     <string name="contact_sheet_generating">Developing contact sheet…</string>
     <string name="contact_sheet_saved">Contact sheet saved to Roll</string>
     <string name="contact_sheet_failed">Could not develop contact sheet.</string>
+    <string name="contact_sheet_header_format">RETIRED CAM // %1$s CONTACT SHEET</string>
 
-    <string name="hud_mode_roll">ROLL 12</string>
-    <string name="cd_toggle_mode">Toggle Instant or Roll 12 shooting mode</string>
-    <string name="mode_blind">BLIND</string>
-    <string name="mode_live">LIVE</string>
-    <string name="mode_divider">|</string>
-    <string name="cd_toggle_live">Toggle blind neutral preview or live filtered preview</string>
-    <string name="fire_prompt">TAP TO FIRE</string>
-    <string name="fire_arrow">↓</string>
-    <string name="zoom_control_label">ZOOM</string>
-    <string name="develop_action">DEVELOP</string>
-    <string name="roll_initial">00/12</string>
-    <string name="roll_counter_format">%1$02d/12</string>
-    <string name="cd_roll_counter">Roll 12 pending frames: %1$d of 12</string>
-    <string name="roll_full_developing">ROLL 12 COMPLETE // DEVELOPING</string>
-    <string name="roll_developing">Developing roll…</string>
-    <string name="roll_empty">Roll is empty. Shoot a frame first.</string>
-    <string name="roll_develop_failed">Could not finish developing roll.</string>
-
-    <plurals name="roll_developed_toast">
-        <item quantity="one">Roll developed: %1$d frame</item>
-        <item quantity="other">Roll developed: %1$d frames</item>
-    </plurals>
-    <string name="developed_prompt_format">ROLL DEVELOPED // %1$d FRAMES</string>
-    <string name="developed_prompt_make">MAKE SHEET</string>
+    <string name="guide_title">FIELD GUIDE</string>
+    <string name="guide_lang_en">EN</string>
+    <string name="guide_lang_ru">RU</string>
+    <string name="guide_language_toggle_desc">Switch guide language between English and Russian</string>
+    <string name="guide_num_01">01</string>
+    <string name="guide_num_02">02</string>
+    <string name="guide_num_03">03</string>
+    <string name="guide_num_04">04</string>
+    <string name="guide_num_05">05</string>
+    <string name="guide_item_1_title">REVOLVER SHUTTER</string>
+    <string name="guide_item_1_body">Tap the highlighted top cartridge to shoot; swipe the drum to spin; tap a side cartridge to select it.</string>
+    <string name="guide_item_2_title">LIVE vs BLIND</string>
+    <string name="guide_item_2_body">LIVE shows mode codes and a live filter preview; BLIND hides styles behind the cartridges and jumps randomly after each shot.</string>
+    <string name="guide_item_3_title">INSTANT vs ROLL 12</string>
+    <string name="guide_item_3_body">INSTANT saves immediately; ROLL 12 shoots a 12-frame blind roll until you tap DEVELOP.</string>
+    <string name="guide_item_4_title">RESOLUTION &amp; CONTROLS</string>
+    <string name="guide_item_4_body">Tap 480P in the viewfinder to switch 480P / 720P / 1080P; use the volume buttons as a hardware shutter.</string>
+    <string name="guide_item_5_title">RELOAD &amp; CONTACT SHEET</string>
+    <string name="guide_item_5_body">RELOAD shuffles chambers and resets spent primers; open the gallery to build 35mm contact sheets.</string>
+    <string name="guide_dismiss">GOT IT</string>
 </resources>

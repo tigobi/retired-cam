@@ -15,6 +15,7 @@ import android.util.Log;
 
 import com.example.retiredcam.logic.CropMath;
 import com.example.retiredcam.logic.FilmStyle;
+import com.example.retiredcam.logic.ResolutionPreset;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -26,8 +27,8 @@ import java.util.Objects;
 import java.util.Random;
 
 /**
- * Normalizes camera frames to 480p (640x480 or 480x640) and applies one of six film looks.
- * All pixel effects are implemented locally with Canvas/Java so no external imaging library is needed.
+ * Normalizes camera frames to the selected 4:3/3:4 resolution (480P, 720P or 1080P) and applies
+ * one of six film looks. All pixel effects are local Canvas/Java so no external imaging library is needed.
  */
 public final class FilmProcessor {
     public static final String CACHE_FILE_NAME = "last_raw_frame.jpg";
@@ -48,13 +49,22 @@ public final class FilmProcessor {
     }
 
     /**
-     * Runs the complete pre-save pipeline: orientation, front-camera mirroring, 3:4/4:3 center crop,
-     * 480p scaling, selected effect, and raw-frame cache update. The source bitmap remains owned by
-     * the caller; the returned bitmap is a new mutable ARGB_8888 bitmap owned by the caller.
+     * Backwards-compatible 480P entry point.
      */
     public Bitmap process(Bitmap source, int rotationDegrees, boolean mirrorHorizontally, FilmStyle style) {
+        return process(source, rotationDegrees, mirrorHorizontally, style, ResolutionPreset.P480);
+    }
+
+    /**
+     * Runs the complete pre-save pipeline: orientation, front-camera mirroring, 3:4/4:3 center crop,
+     * scaling to the selected preset, selected effect, and raw-frame cache update. The source
+     * bitmap remains owned by the caller; the returned bitmap is a new mutable bitmap.
+     */
+    public Bitmap process(Bitmap source, int rotationDegrees, boolean mirrorHorizontally,
+                          FilmStyle style, ResolutionPreset preset) {
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(style, "style");
+        Objects.requireNonNull(preset, "preset");
         if (source.isRecycled()) {
             throw new IllegalArgumentException("Cannot process a recycled bitmap");
         }
@@ -64,7 +74,7 @@ public final class FilmProcessor {
         Bitmap result = null;
         boolean successful = false;
         try {
-            raw = normalize(source, rotationDegrees, mirrorHorizontally);
+            raw = normalize(source, rotationDegrees, mirrorHorizontally, preset);
             if (style == FilmStyle.DOUBLE_EXPOSURE) {
                 // The old frame must be read before this shot overwrites the cache.
                 previous = loadPreviousRaw(raw.getWidth(), raw.getHeight());
@@ -86,7 +96,8 @@ public final class FilmProcessor {
         }
     }
 
-    private Bitmap normalize(Bitmap source, int rotationDegrees, boolean mirrorHorizontally) {
+    private Bitmap normalize(Bitmap source, int rotationDegrees, boolean mirrorHorizontally,
+                             ResolutionPreset preset) {
         int rotation = ((rotationDegrees % 360) + 360) % 360;
         Bitmap oriented = source;
         boolean ownsOriented = false;
@@ -114,7 +125,8 @@ public final class FilmProcessor {
 
         try {
             CropMath.CropRect crop = CropMath.centerCrop(oriented.getWidth(), oriented.getHeight());
-            CropMath.Dimensions target = CropMath.targetDimensions(oriented.getWidth(), oriented.getHeight());
+            CropMath.Dimensions target = CropMath.targetDimensions(
+                    oriented.getWidth(), oriented.getHeight(), preset);
             Bitmap raw = Bitmap.createBitmap(target.getWidth(), target.getHeight(), Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(raw);
             Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
@@ -154,6 +166,8 @@ public final class FilmProcessor {
         int[] src = pixels(raw);
         int[] dst = new int[src.length];
         int seed = random.nextInt();
+        float scale = resolutionScale(width, height);
+        float grainBoost = grainStrength(scale);
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 int index = y * width + x;
@@ -173,7 +187,7 @@ public final class FilmProcessor {
                 g = contrast(g, 0.50f, 1.23f);
                 b = contrast(b, 0.50f, 1.23f);
 
-                float n = noise(x, y, seed) * 0.022f;
+                float n = scaledNoise(x, y, seed, scale) * 0.022f * grainBoost;
                 r += n;
                 g += n * 0.95f;
                 b += n * 1.05f;
@@ -191,6 +205,8 @@ public final class FilmProcessor {
         int[] src = pixels(raw);
         int[] dst = new int[src.length];
         int seed = random.nextInt();
+        float scale = resolutionScale(width, height);
+        float grainBoost = grainStrength(scale);
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 int index = y * width + x;
@@ -204,12 +220,12 @@ public final class FilmProcessor {
                 g = mix(g, smoothstep(0f, 1f, g), 0.12f);
                 b = mix(b, smoothstep(0f, 1f, b), 0.12f);
 
-                float grain = noise(x, y, seed) * 0.036f;
+                float grain = scaledNoise(x, y, seed, scale) * 0.036f * grainBoost;
                 r += grain;
                 g += grain;
                 b += grain;
 
-                float vignette = vignetteMultiplier(x, y, width, height, 0.11f, 0.40f);
+                float vignette = vignetteMultiplier(x, y, width, height, 0.11f, 0.40f, scale);
                 dst[index] = argb(color, r * vignette, g * vignette, b * vignette);
             }
         }
@@ -222,6 +238,8 @@ public final class FilmProcessor {
         int[] src = pixels(raw);
         int[] dst = new int[src.length];
         int seed = random.nextInt();
+        float scale = resolutionScale(width, height);
+        float grainBoost = grainStrength(scale);
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 int index = y * width + x;
@@ -246,12 +264,12 @@ public final class FilmProcessor {
                 g += 0.060f * glow;
                 b += 0.015f * glow;
 
-                float grain = noise(x, y, seed) * 0.018f;
+                float grain = scaledNoise(x, y, seed, scale) * 0.018f * grainBoost;
                 r += grain;
                 g += grain;
                 b += grain;
 
-                float vignette = vignetteMultiplier(x, y, width, height, 0.23f, 0.30f);
+                float vignette = vignetteMultiplier(x, y, width, height, 0.23f, 0.30f, scale);
                 dst[index] = argb(color, r * vignette, g * vignette, b * vignette);
             }
         }
@@ -264,6 +282,8 @@ public final class FilmProcessor {
         int[] src = pixels(raw);
         int[] dst = new int[src.length];
         int seed = random.nextInt();
+        float scale = resolutionScale(width, height);
+        float grainBoost = grainStrength(scale);
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 int index = y * width + x;
@@ -272,9 +292,10 @@ public final class FilmProcessor {
                 value = contrast(value, 0.48f, 1.56f);
                 value = mix(value, smoothstep(0f, 1f, value), 0.58f);
 
-                float grain = noise(x, y, seed) * 0.11f * (0.55f + 0.45f * (1f - clamp01(value)));
+                float grain = scaledNoise(x, y, seed, scale) * 0.11f * grainBoost
+                        * (0.55f + 0.45f * (1f - clamp01(value)));
                 value = clamp01(value + grain);
-                float vignette = vignetteMultiplier(x, y, width, height, 0.32f, 0.28f);
+                float vignette = vignetteMultiplier(x, y, width, height, 0.32f, 0.28f, scale);
                 value *= vignette;
 
                 int gray = toByte(value);
@@ -290,6 +311,8 @@ public final class FilmProcessor {
         int[] src = pixels(raw);
         int[] dst = new int[src.length];
         int seed = random.nextInt();
+        float scale = resolutionScale(width, height);
+        float grainBoost = grainStrength(scale);
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 int index = y * width + x;
@@ -315,12 +338,12 @@ public final class FilmProcessor {
                 g = contrast(g, 0.46f, 1.22f);
                 b = contrast(b, 0.46f, 1.24f);
 
-                float grain = noise(x, y, seed) * 0.028f;
+                float grain = scaledNoise(x, y, seed, scale) * 0.028f * grainBoost;
                 r += grain;
                 g += grain;
                 b += grain;
 
-                float vignette = vignetteMultiplier(x, y, width, height, 0.62f, 0.22f);
+                float vignette = vignetteMultiplier(x, y, width, height, 0.62f, 0.22f, scale);
                 dst[index] = argb(color, r * vignette, g * vignette, b * vignette);
             }
         }
@@ -426,13 +449,14 @@ public final class FilmProcessor {
 
     private void drawDateStamp(Bitmap output) {
         String date = new SimpleDateFormat("''yy MM dd", Locale.US).format(new Date());
+        float scale = resolutionScale(output.getWidth(), output.getHeight());
         Canvas canvas = new Canvas(output);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         paint.setColor(0xFFFF6B00);
         paint.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
-        paint.setTextSize(Math.max(16f, output.getWidth() * 0.040f));
+        paint.setTextSize(Math.max(16f * scale, output.getWidth() * 0.040f));
         paint.setTextAlign(Paint.Align.RIGHT);
-        paint.setShadowLayer(5f, 0f, 0f, 0xCCFF6B00);
+        paint.setShadowLayer(5f * scale, 0f, 0f, 0xCCFF6B00);
 
         float paddingX = output.getWidth() * 0.035f;
         float paddingY = output.getHeight() * 0.032f;
@@ -563,13 +587,46 @@ public final class FilmProcessor {
         return t * t * (3f - 2f * t);
     }
 
-    private static float vignetteMultiplier(int x, int y, int width, int height, float strength, float inner) {
+    private static float resolutionScale(int width, int height) {
+        return Math.max(1f, Math.min(width, height) / 480f);
+    }
+
+    private static float grainStrength(float resolutionScale) {
+        return 0.85f + 0.15f * resolutionScale;
+    }
+
+    /**
+     * Bilinear noise sampled in resolution-scaled coordinates so film grain has the same visual
+     * size/density relative to the frame at 480P, 720P and 1080P.
+     */
+    private static float scaledNoise(int x, int y, int seed, float scale) {
+        if (scale <= 1.0001f) {
+            return noise(x, y, seed);
+        }
+        float sx = x / scale;
+        float sy = y / scale;
+        int x0 = (int) Math.floor(sx);
+        int y0 = (int) Math.floor(sy);
+        float fx = sx - x0;
+        float fy = sy - y0;
+        float n00 = noise(x0, y0, seed);
+        float n10 = noise(x0 + 1, y0, seed);
+        float n01 = noise(x0, y0 + 1, seed);
+        float n11 = noise(x0 + 1, y0 + 1, seed);
+        float top = n00 + (n10 - n00) * fx;
+        float bottom = n01 + (n11 - n01) * fx;
+        return top + (bottom - top) * fy;
+    }
+
+    private static float vignetteMultiplier(int x, int y, int width, int height,
+                                            float strength, float inner, float resolutionScale) {
         float halfW = Math.max(1f, (width - 1) * 0.5f);
         float halfH = Math.max(1f, (height - 1) * 0.5f);
         float nx = (x - halfW) / halfW;
         float ny = (y - halfH) / halfH;
         float distance = (float) Math.sqrt((nx * nx + ny * ny) * 0.5f);
-        return 1f - strength * smoothstep(inner, 1f, distance);
+        float scaledStrength = strength * (0.92f + 0.08f * resolutionScale);
+        return 1f - scaledStrength * smoothstep(inner, 1f, distance);
     }
 
     private static float noise(int x, int y, int seed) {

@@ -4,6 +4,7 @@ import android.app.RecoverableSecurityException;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ContentResolver;
+import android.content.Context;
 import android.content.Intent;
 import android.content.IntentSender;
 import android.net.Uri;
@@ -94,8 +95,15 @@ public class GalleryActivity extends AppCompatActivity {
     private int infoGeneration;
 
     @Override
+    protected void attachBaseContext(Context newBase) {
+        LocaleManager.applySavedLocale(newBase);
+        super.attachBaseContext(newBase);
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        LocaleManager.applySavedLocale(this);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_gallery);
 
@@ -430,7 +438,7 @@ public class GalleryActivity extends AppCompatActivity {
         final List<GalleryPhoto> snapshot = new ArrayList<>(chosen);
         ioExecutor.execute(() -> {
             try {
-                Uri saved = ContactSheetGenerator.generate(getApplicationContext(), snapshot);
+                Uri saved = ContactSheetGenerator.generate(GalleryActivity.this, snapshot);
                 mainHandler.post(() -> onContactSheetGenerated(saved));
             } catch (IOException | RuntimeException error) {
                 Log.e(TAG, "Contact sheet generation failed", error);
@@ -500,7 +508,8 @@ public class GalleryActivity extends AppCompatActivity {
                 if (isDestroyed() || token != infoGeneration || !detailVisible) {
                     return;
                 }
-                detailStyle.setText(getString(R.string.gallery_style_format, metadata.getStyleLabel()));
+                detailStyle.setText(getString(R.string.gallery_style_format,
+                        StyleResources.labelForTag(this, metadata.getStyleTag())));
                 detailDate.setText(formatDate(metadata.getDateMillis()));
             });
         });

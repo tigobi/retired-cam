@@ -23,6 +23,24 @@ public class CropMathTest {
     }
 
     @Test
+    public void targetDimensionsFollowSelectedResolutionPresetAndOrientation() {
+        assertEquals(new CropMath.Dimensions(720, 960),
+                CropMath.targetDimensions(300, 400, ResolutionPreset.P720));
+        assertEquals(new CropMath.Dimensions(960, 720),
+                CropMath.targetDimensions(400, 300, ResolutionPreset.P720));
+        assertEquals(new CropMath.Dimensions(1080, 1440),
+                CropMath.targetDimensions(1080, 1920, ResolutionPreset.P1080));
+        assertEquals(new CropMath.Dimensions(1440, 1080),
+                CropMath.targetDimensions(1920, 1080, ResolutionPreset.P1080));
+        assertEquals(new CropMath.Dimensions(480, 640),
+                CropMath.targetDimensions(300, 400, ResolutionPreset.P480));
+        assertThrows(IllegalArgumentException.class,
+                () -> CropMath.targetDimensions(400, 300, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> CropMath.targetDimensions(0, 300, ResolutionPreset.P720));
+    }
+
+    @Test
     public void portraitTooTallTrimsTopAndBottom() {
         CropMath.CropRect crop = CropMath.centerCrop(480, 800);
         assertEquals(new CropMath.CropRect(0, 80, 480, 640), crop);

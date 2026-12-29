@@ -19,10 +19,21 @@ public final class CropMath {
     }
 
     public static Dimensions targetDimensions(int sourceWidth, int sourceHeight) {
-        if (isPortrait(sourceWidth, sourceHeight)) {
-            return new Dimensions(PORTRAIT_WIDTH, PORTRAIT_HEIGHT);
+        return targetDimensions(sourceWidth, sourceHeight, ResolutionPreset.P480);
+    }
+
+    /**
+     * Chooses the portrait or landscape target dimensions for the selected output preset while
+     * preserving the orientation of the rotated source frame.
+     */
+    public static Dimensions targetDimensions(int sourceWidth, int sourceHeight, ResolutionPreset preset) {
+        if (preset == null) {
+            throw new IllegalArgumentException("preset must not be null");
         }
-        return new Dimensions(LANDSCAPE_WIDTH, LANDSCAPE_HEIGHT);
+        if (isPortrait(sourceWidth, sourceHeight)) {
+            return new Dimensions(preset.getPortraitWidth(), preset.getPortraitHeight());
+        }
+        return new Dimensions(preset.getLandscapeWidth(), preset.getLandscapeHeight());
     }
 
     /**
