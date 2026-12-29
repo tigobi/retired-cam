@@ -6,7 +6,10 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Environment;
+import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
+
+import androidx.exifinterface.media.ExifInterface;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -17,28 +20,43 @@ import java.util.Objects;
 
 /**
  * Saves processed bitmap frames as JPEG q=84 into Pictures/RetiredCamera using scoped MediaStore.
- * No storage permission is required on API 29+.
+ * Photo frames also receive Retired Camera EXIF identity/style tags before becoming visible.
  */
 public final class MediaStoreSaver {
-    private static final String ALBUM_PATH = Environment.DIRECTORY_PICTURES + "/RetiredCamera";
+    public static final String ALBUM_PATH = Environment.DIRECTORY_PICTURES + "/RetiredCamera";
+    public static final String EXIF_MAKE = "RETIRED";
+    public static final String EXIF_MODEL = "CAM-480";
+    private static final String EXIF_DATE_PATTERN = "yyyy:MM:dd HH:mm:ss";
 
     private MediaStoreSaver() {
     }
 
+    /**
+     * Saves an untagged bitmap (used for generated contact sheets).
+     */
     public static Uri save(Context context, Bitmap bitmap) throws IOException {
         Objects.requireNonNull(context, "context");
-        return save(context.getContentResolver(), bitmap, System.currentTimeMillis());
+        return save(context.getContentResolver(), bitmap, System.currentTimeMillis(), null);
     }
 
-    public static Uri save(ContentResolver resolver, Bitmap bitmap, long timestampMillis) throws IOException {
+    /**
+     * Saves a captured photo and writes Make/Model/UserComment/DateTimeOriginal EXIF tags.
+     */
+    public static Uri saveTagged(Context context, Bitmap bitmap, String styleTag) throws IOException {
+        Objects.requireNonNull(context, "context");
+        return save(context.getContentResolver(), bitmap, System.currentTimeMillis(), styleTag);
+    }
+
+    public static Uri save(ContentResolver resolver, Bitmap bitmap, long timestampMillis, String styleTag)
+            throws IOException {
         Objects.requireNonNull(resolver, "resolver");
         Objects.requireNonNull(bitmap, "bitmap");
         if (bitmap.isRecycled()) {
             throw new IllegalArgumentException("Cannot save a recycled bitmap");
         }
 
-        String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
-                .format(new Date(timestampMillis));
+        Date captureDate = new Date(timestampMillis);
+        String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(captureDate);
         String fileName = "RETIRED_" + timestamp + ".jpg";
 
         ContentValues values = new ContentValues();
@@ -65,6 +83,10 @@ public final class MediaStoreSaver {
                 output.flush();
             }
 
+            if (styleTag != null && !styleTag.isEmpty()) {
+                writePhotoExif(resolver, uri, captureDate, styleTag);
+            }
+
             ContentValues publish = new ContentValues();
             publish.put(MediaStore.Images.Media.IS_PENDING, 0);
             resolver.update(uri, publish, null, null);
@@ -80,6 +102,22 @@ public final class MediaStoreSaver {
                     // Preserve the original save failure.
                 }
             }
+        }
+    }
+
+    private static void writePhotoExif(ContentResolver resolver, Uri uri, Date captureDate, String styleTag)
+            throws IOException {
+        try (ParcelFileDescriptor descriptor = resolver.openFileDescriptor(uri, "rw")) {
+            if (descriptor == null) {
+                throw new IOException("Unable to open saved JPEG for EXIF tagging");
+            }
+            ExifInterface exif = new ExifInterface(descriptor.getFileDescriptor());
+            exif.setAttribute(ExifInterface.TAG_MAKE, EXIF_MAKE);
+            exif.setAttribute(ExifInterface.TAG_MODEL, EXIF_MODEL);
+            exif.setAttribute(ExifInterface.TAG_USER_COMMENT, styleTag);
+            exif.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL,
+                    new SimpleDateFormat(EXIF_DATE_PATTERN, Locale.US).format(captureDate));
+            exif.saveAttributes();
         }
     }
 }
