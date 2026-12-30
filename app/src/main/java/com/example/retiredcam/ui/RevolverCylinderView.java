@@ -57,8 +57,8 @@ public class RevolverCylinderView extends View {
     private static final float TOP_CHAMBER_PRESS_DEPTH = 0.060f;
     private static final float DRUM_STROKE_WIDTH_DP = 1.4f;
 
-    private static final int COLOR_DRUM_FILL = 0xFF141416;
-    private static final int COLOR_DRUM_STROKE = 0xFF323238;
+    private static final int COLOR_DRUM_FILL = 0xFF1B1B1F;
+    private static final int COLOR_DRUM_STROKE = 0xFF3C3C44;
     private static final int COLOR_KNURL_TICK = 0xFF26262A;
     private static final int COLOR_LOCK_NOTCH = 0xFF3A3A42;
     private static final int COLOR_EXTRACTOR_FILL = 0xFF1D1D22;
@@ -80,7 +80,7 @@ public class RevolverCylinderView extends View {
     private static final int COLOR_ACCENT = 0xFFFF6B00;
     private static final int COLOR_LABEL_LIVE_ACTIVE = 0xFFECE6D8;
     private static final int COLOR_LABEL_LIVE_INACTIVE = 0xFFACA493;
-    private static final int COLOR_INDICATOR_DOT = 0xFF66666B;
+    private static final int COLOR_INDICATOR_DOT = 0xFFB59A66;
     private static final float LABEL_LETTER_SPACING = 0.08f;
     private static final float[] MACHINING_OFFSETS_DEG = {-12f, -8f, -4f, 0f, 4f, 8f, 12f};
     private static final float CHAMBER_GAP_OFFSET_DEG = 30f;
@@ -462,7 +462,7 @@ public class RevolverCylinderView extends View {
                 * RevolverGeometry.STAR_INNER_TO_OUTER_RATIO;
         ejectorPinRadius = radius * RevolverGeometry.EJECTOR_PIN_TO_DRUM_RATIO;
         pivotRadius = Math.max(1.4f * density, radius * RevolverGeometry.EJECTOR_DOT_TO_DRUM_RATIO);
-        indicatorDotRadius = 1.0f * density;
+        indicatorDotRadius = 1.8f * density;
 
         buildDrumSilhouette();
         buildExtractorStar();

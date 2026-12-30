@@ -33,9 +33,10 @@
 
     <string name="hud_resolution">480P</string>
     <string name="hud_mode_instant">INSTANT</string>
-    <string name="hud_mode_roll">ROLL 12</string>
-    <string name="hud_frame_initial">FRAME 0000</string>
-    <string name="hud_frame_format">FRAME %04d</string>
+    <string name="hud_mode_roll">FILM 12</string>
+    <string name="hud_frame_initial">0000</string>
+    <string name="hud_frame_format">%04d</string>
+    <string name="hud_frame_roll_format" formatted="false">%02d/%02d</string>
     <string name="hud_ev_initial">EV 0.0</string>
     <string name="hud_ev_format">EV %.1f</string>
     <string name="hud_ev_unsupported">EV —</string>
@@ -43,7 +44,13 @@
     <string name="hud_zoom_format">%.1fX</string>
     <string name="ev_decrease">EV-</string>
     <string name="ev_increase">EV+</string>
+    <string name="ev_step_minus">-</string>
+    <string name="ev_step_plus">+</string>
     <string name="zoom_control_label">ZOOM</string>
+    <string name="cd_hud_exposure">Exposure compensation</string>
+    <string name="cd_hud_zoom">Switch zoom</string>
+    <string name="cd_hud_resolution">Switch resolution</string>
+    <string name="cd_frame_counter">Frame counter</string>
     <string name="cd_ev_decrease">Decrease exposure compensation</string>
     <string name="cd_ev_increase">Increase exposure compensation</string>
     <string name="cd_zoom_toggle">Cycle stepped zoom</string>
@@ -56,6 +63,8 @@
     <string name="mode_divider">|</string>
     <string name="cd_toggle_live">Toggle blind neutral preview or live filtered preview</string>
     <string name="fire_prompt">TAP TO FIRE</string>
+    <string name="fire_preset_blind">BLIND // ???</string>
+    <string name="fire_preset_double">DOUBLE 2×</string>
     <string name="fire_prompt_double_half" tools:ignore="TypographyFractions">2× (1/2)</string>
     <string name="fire_arrow">↓</string>
     <string name="develop_action">DEVELOP</string>
@@ -129,7 +138,7 @@
     <string name="guide_item_3_title">INSTANT vs ROLL 12</string>
     <string name="guide_item_3_body">INSTANT saves immediately; ROLL 12 shoots a 12-frame blind roll until you tap DEVELOP.</string>
     <string name="guide_item_4_title">RESOLUTION &amp; CONTROLS</string>
-    <string name="guide_item_4_body">Tap 480P in the viewfinder to switch 480P / 720P / 1080P; use the volume buttons as a hardware shutter.</string>
+    <string name="guide_item_4_body">Tap the resolution readout in the top bar to switch between 480P, 720P, and 1080P. Use the volume buttons as a hardware shutter.</string>
     <string name="guide_item_5_title">RELOAD &amp; CONTACT SHEET</string>
     <string name="guide_item_5_body">RELOAD shuffles chambers, resets primers and cancels a pending 2× shot; open the gallery to build 35mm contact sheets.</string>
     <string name="guide_dismiss">GOT IT</string>
