@@ -108,6 +108,7 @@ public class GalleryActivity extends AppCompatActivity {
 
     private GalleryGridAdapter gridAdapter;
     private GalleryPagerAdapter pagerAdapter;
+    private DragSelectTouchListener dragSelectTouchListener;
     private ActivityResultLauncher<IntentSenderRequest> deleteLauncher;
     private Dialog deleteDialog;
     private Uri pendingOpenDetailUri;
@@ -155,9 +156,31 @@ public class GalleryActivity extends AppCompatActivity {
         galleryGrid.setLayoutManager(new GridLayoutManager(this, GRID_COLUMNS));
         galleryGrid.setHasFixedSize(true);
         gridAdapter = new GalleryGridAdapter(
-                getContentResolver(), ioExecutor, mainHandler,
-                this::onGridPhotoClicked, this::onGridPhotoLongPressed);
+                getContentResolver(), ioExecutor, mainHandler, this::onGridPhotoClicked);
         galleryGrid.setAdapter(gridAdapter);
+        dragSelectTouchListener = new DragSelectTouchListener(
+                this, galleryGrid, new DragSelectTouchListener.OnDragSelectListener() {
+                    @Override
+                    public void onDragSelectionStarted(int anchorPosition) {
+                        onGridPhotoLongPressed(anchorPosition);
+                    }
+
+                    @Override
+                    public void onDragSelectionMoved(int currentPosition) {
+                        if (!selectionState.isRangeDragging()) {
+                            return;
+                        }
+                        selectionState.updateRangeSelection(currentPosition);
+                        syncGridSelection();
+                        updateSelectionUi();
+                    }
+
+                    @Override
+                    public void onDragSelectionFinished() {
+                        selectionState.endRangeSelection();
+                    }
+                });
+        galleryGrid.addOnItemTouchListener(dragSelectTouchListener);
 
         pagerAdapter = new GalleryPagerAdapter(
                 getContentResolver(), ioExecutor, mainHandler,
@@ -370,12 +393,8 @@ public class GalleryActivity extends AppCompatActivity {
         }
         if (!selectionState.isActive()) {
             hideDevelopedPrompt();
-            selectionState.enterWith(position);
-        } else if (!selectionState.isSelected(position)) {
-            selectionState.select(position);
-        } else {
-            return;
         }
+        selectionState.beginRangeSelection(position);
         syncGridSelection();
         updateSelectionUi();
     }
@@ -664,29 +683,31 @@ public class GalleryActivity extends AppCompatActivity {
         if (targets == null || targets.isEmpty()) {
             return;
         }
-        Intent send;
-        if (targets.size() == 1) {
-            Uri uri = targets.get(0).getUri();
-            send = new Intent(Intent.ACTION_SEND);
-            send.putExtra(Intent.EXTRA_STREAM, uri);
-            send.setClipData(ClipData.newRawUri("photo", uri));
+        ArrayList<Uri> uris = new ArrayList<>(targets.size());
+        for (GalleryPhoto photo : targets) {
+            uris.add(photo.getUri());
+        }
+        Intent send = new Intent(targets.size() == 1
+                ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE);
+        // Include every selected URI in ClipData so Android 10-15 grants read access to all
+        // attachments through the chooser (including the single-photo ACTION_SEND path).
+        ClipData clip = ClipData.newRawUri("photos", uris.get(0));
+        for (int i = 1; i < uris.size(); i++) {
+            clip.addItem(new ClipData.Item(uris.get(i)));
+        }
+        send.setClipData(clip);
+        if (uris.size() == 1) {
+            send.putExtra(Intent.EXTRA_STREAM, uris.get(0));
         } else {
-            send = new Intent(Intent.ACTION_SEND_MULTIPLE);
-            ArrayList<Uri> uris = new ArrayList<>(targets.size());
-            for (GalleryPhoto photo : targets) {
-                uris.add(photo.getUri());
-            }
             send.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
-            ClipData clip = ClipData.newRawUri("photos", uris.get(0));
-            for (int i = 1; i < uris.size(); i++) {
-                clip.addItem(new ClipData.Item(uris.get(i)));
-            }
-            send.setClipData(clip);
         }
         send.setType("image/jpeg");
         send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         try {
-            startActivity(Intent.createChooser(send, getString(R.string.gallery_share_chooser)));
+            Intent chooser = Intent.createChooser(
+                    send, getString(R.string.gallery_share_chooser));
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(chooser);
         } catch (ActivityNotFoundException error) {
             Toast.makeText(this, R.string.gallery_share_failed, Toast.LENGTH_SHORT).show();
         }
@@ -1017,6 +1038,11 @@ public class GalleryActivity extends AppCompatActivity {
         }
         if (gridAdapter != null) {
             gridAdapter.release();
+        }
+        if (dragSelectTouchListener != null && galleryGrid != null) {
+            galleryGrid.removeOnItemTouchListener(dragSelectTouchListener);
+            dragSelectTouchListener.release();
+            dragSelectTouchListener = null;
         }
         if (pagerAdapter != null) {
             pagerAdapter.release();

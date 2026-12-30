@@ -12,14 +12,13 @@ import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
-import android.graphics.RectF;
 import android.graphics.Shader;
 import android.util.Log;
 
 import com.example.retiredcam.logic.BitmapUtils;
 import com.example.retiredcam.logic.CameraAspectRatio;
-import com.example.retiredcam.logic.CropMath;
 import com.example.retiredcam.logic.FilmStyle;
+import com.example.retiredcam.logic.FrameTransformCalculator;
 import com.example.retiredcam.logic.HighlightBloomStyle;
 import com.example.retiredcam.logic.ResolutionPreset;
 
@@ -39,6 +38,8 @@ public final class FilmProcessor {
     private static final String TAG = "FilmProcessor";
     private static final float DOUBLE_EXPOSURE_BLEND_ALPHA = 0.82f;
     private static final int GRAIN_TILE_SIZE = 256;
+    private static final int BLOOM_PASS1_MAX_DIMENSION = 140;
+    private static final int BLOOM_PASS2_MAX_DIMENSION = 56;
     private static Bitmap monoGrainTile;
     private static Bitmap chromaGrainTile;
 
@@ -123,7 +124,8 @@ public final class FilmProcessor {
         Bitmap decoded = null;
         Bitmap framed = null;
         try {
-            decoded = decodeJpegSubsampled(jpegBytes, preset);
+            decoded = decodeJpegSubsampled(jpegBytes, preset, style.getAspectRatio(),
+                    rotationDegrees);
             if (style.isDoubleExposure()) {
                 framed = frameBitmap(decoded, rotationDegrees, mirrorHorizontally,
                         style.getAspectRatio(), preset, null);
@@ -160,12 +162,14 @@ public final class FilmProcessor {
         try {
             // Peak memory stays at one subsampled JPEG + two output-sized frames:
             // frame and recycle each decode before touching the next JPEG.
-            firstDecoded = decodeJpegSubsampled(firstJpeg, preset);
+            firstDecoded = decodeJpegSubsampled(firstJpeg, preset,
+                    FilmStyle.HOLGA_2X.getAspectRatio(), firstRotationDegrees);
             firstFramed = frameBitmap(firstDecoded, firstRotationDegrees, mirrorHorizontally,
                     FilmStyle.HOLGA_2X.getAspectRatio(), preset, null);
             recycleBitmap(firstDecoded);
             firstDecoded = null;
-            secondDecoded = decodeJpegSubsampled(secondJpeg, preset);
+            secondDecoded = decodeJpegSubsampled(secondJpeg, preset,
+                    FilmStyle.HOLGA_2X.getAspectRatio(), secondRotationDegrees);
             secondFramed = frameBitmap(secondDecoded, secondRotationDegrees, mirrorHorizontally,
                     FilmStyle.HOLGA_2X.getAspectRatio(), preset, null);
             recycleBitmap(secondDecoded);
@@ -179,15 +183,19 @@ public final class FilmProcessor {
         }
     }
 
-    private Bitmap decodeJpegSubsampled(byte[] jpegBytes, ResolutionPreset preset) {
+    private Bitmap decodeJpegSubsampled(byte[] jpegBytes, ResolutionPreset preset,
+                                        CameraAspectRatio aspectRatio, int rotationDegrees) {
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.length, bounds);
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
             throw new IllegalArgumentException("Unable to decode JPEG bounds");
         }
+        FrameTransformCalculator.Transform required = FrameTransformCalculator.calculate(
+                bounds.outWidth, bounds.outHeight, rotationDegrees, aspectRatio, preset, false);
         int inSampleSize = BitmapUtils.calculateInSampleSize(
-                bounds.outWidth, bounds.outHeight, preset.getPortraitHeight());
+                bounds.outWidth, bounds.outHeight,
+                required.getRequiredSourceWidth(), required.getRequiredSourceHeight());
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inSampleSize = inSampleSize;
         options.inPreferredConfig = Bitmap.Config.ARGB_8888;
@@ -243,45 +251,31 @@ public final class FilmProcessor {
     private Bitmap frameBitmap(Bitmap source, int rotationDegrees, boolean mirrorHorizontally,
                                CameraAspectRatio aspectRatio, ResolutionPreset preset,
                                FilmStyle colorStyle) {
-        int sourceWidth = source.getWidth();
-        int sourceHeight = source.getHeight();
-        int rotation = ((rotationDegrees % 360) + 360) % 360;
+        int rawWidth = source.getWidth();
+        int rawHeight = source.getHeight();
+        FrameTransformCalculator.Transform transform = FrameTransformCalculator.calculate(
+                rawWidth, rawHeight, rotationDegrees, aspectRatio, preset, mirrorHorizontally);
+        int outW = transform.getOutputWidth();
+        int outH = transform.getOutputHeight();
+
+        // Exact full-bleed cover Matrix: center source, rotate, scale by cover factor, center output.
         Matrix matrix = new Matrix();
-        if (rotation != 0) {
-            matrix.postRotate(rotation, sourceWidth * 0.5f, sourceHeight * 0.5f);
-        }
-        RectF bounds = new RectF(0f, 0f, sourceWidth, sourceHeight);
-        matrix.mapRect(bounds);
+        matrix.postTranslate(-rawWidth * 0.5f, -rawHeight * 0.5f);
+        matrix.postRotate(transform.getRotationDegrees());
+        float scale = transform.getScale();
+        matrix.postScale(scale, scale);
+        matrix.postTranslate(outW * 0.5f, outH * 0.5f);
         if (mirrorHorizontally) {
-            matrix.postScale(-1f, 1f, bounds.centerX(), bounds.centerY());
+            matrix.postScale(-1f, 1f, outW * 0.5f, outH * 0.5f);
         }
-        int orientedWidth = Math.round(bounds.width());
-        int orientedHeight = Math.round(bounds.height());
-        CropMath.CropRect crop = aspectRatio.centerCrop(orientedWidth, orientedHeight);
-        boolean landscape = orientedWidth > orientedHeight;
-        CropMath.Dimensions target = aspectRatio.targetDimensions(landscape, preset);
 
-        RectF sourceCrop = new RectF(
-                bounds.left + crop.getLeft(),
-                bounds.top + crop.getTop(),
-                bounds.left + crop.getRight(),
-                bounds.top + crop.getBottom());
-        RectF mappedCrop = new RectF();
-        matrix.mapRect(mappedCrop, sourceCrop);
-        Matrix finalMatrix = new Matrix(matrix);
-        finalMatrix.postTranslate(-mappedCrop.left, -mappedCrop.top);
-        finalMatrix.postScale(
-                target.getWidth() / mappedCrop.width(),
-                target.getHeight() / mappedCrop.height());
-
-        Bitmap framed = Bitmap.createBitmap(
-                target.getWidth(), target.getHeight(), Bitmap.Config.ARGB_8888);
+        Bitmap framed = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(framed);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
         if (colorStyle != null && !colorStyle.isDoubleExposure()) {
             paint.setColorFilter(baseColorFilter(colorStyle));
         }
-        canvas.drawBitmap(source, finalMatrix, paint);
+        canvas.drawBitmap(source, matrix, paint);
         return framed;
     }
 
@@ -404,9 +398,9 @@ public final class FilmProcessor {
     }
 
     /**
-     * Fast pure-CPU optical bloom / halation. Extracts highlights from a 1/8-resolution copy,
-     * optionally blurs through a 1/18 copy for wide soft glow, then screens the result back onto
-     * the processed frame. All intermediate bitmaps are recycled.
+     * Fast pure-CPU optical bloom / halation. Both working bitmaps are capped at fixed dimensions
+     * (140px for the highlight pass, 56px for the wide blur) regardless of 480P/720P/1080P, then
+     * scaled directly onto the output with SCREEN blending. All intermediates are recycled.
      */
     private void applyHighlightBloom(Bitmap output, HighlightBloomStyle style) {
         if (style == null || style.getMode() == HighlightBloomStyle.Mode.NONE
@@ -415,13 +409,12 @@ public final class FilmProcessor {
         }
         int width = output.getWidth();
         int height = output.getHeight();
-        int smallWidth = Math.max(16, width / 8);
-        int smallHeight = Math.max(16, height / 8);
         Bitmap small = null;
         Bitmap wideSmall = null;
-        Bitmap core = null;
-        Bitmap wide = null;
         try {
+            int[] smallSize = fitWithinMaxDimension(width, height, BLOOM_PASS1_MAX_DIMENSION);
+            int smallWidth = smallSize[0];
+            int smallHeight = smallSize[1];
             small = Bitmap.createBitmap(smallWidth, smallHeight, Bitmap.Config.ARGB_8888);
             Paint filter = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
             new Canvas(small).drawBitmap(
@@ -462,52 +455,62 @@ public final class FilmProcessor {
             small.setPixels(smallPixels, 0, smallWidth, 0, 0, smallWidth, smallHeight);
 
             HighlightBloomStyle.Mode mode = style.getMode();
-            if (mode == HighlightBloomStyle.Mode.TIGHT
-                    || mode == HighlightBloomStyle.Mode.DUAL_LAYER) {
-                core = upscaleBitmap(small, width, height, filter);
-            }
             if (mode == HighlightBloomStyle.Mode.WIDE
                     || mode == HighlightBloomStyle.Mode.DUAL_LAYER) {
-                int wideWidth = Math.max(16, Math.round(width / 18f));
-                int wideHeight = Math.max(16, Math.round(height / 18f));
+                int[] wideSize = fitWithinMaxDimension(
+                        width, height, BLOOM_PASS2_MAX_DIMENSION);
+                int wideWidth = wideSize[0];
+                int wideHeight = wideSize[1];
                 wideSmall = Bitmap.createBitmap(
                         wideWidth, wideHeight, Bitmap.Config.ARGB_8888);
                 new Canvas(wideSmall).drawBitmap(
                         small, null, new Rect(0, 0, wideWidth, wideHeight), filter);
-                wide = upscaleBitmap(wideSmall, width, height, filter);
             }
             if (mode == HighlightBloomStyle.Mode.DUAL_LAYER) {
-                Paint add = new Paint(Paint.ANTI_ALIAS_FLAG);
+                Paint add = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
                 add.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.ADD));
-                new Canvas(core).drawBitmap(wide, 0f, 0f, add);
-                drawBloom(output, core, style.getAlpha());
+                // Merge the wide layer into the capped pass-1 bitmap before the final SCREEN.
+                new Canvas(small).drawBitmap(
+                        wideSmall, null, new Rect(0, 0, smallWidth, smallHeight), add);
+                drawBloomScaled(output, small, style.getAlpha(), filter);
             } else if (mode == HighlightBloomStyle.Mode.WIDE) {
-                drawBloom(output, wide, style.getAlpha());
+                drawBloomScaled(output, wideSmall, style.getAlpha(), filter);
             } else {
-                drawBloom(output, core, style.getAlpha());
+                drawBloomScaled(output, small, style.getAlpha(), filter);
             }
         } finally {
-            recycleBitmap(wide);
-            recycleBitmap(core);
             recycleBitmap(wideSmall);
             recycleBitmap(small);
         }
     }
 
-    private static Bitmap upscaleBitmap(Bitmap source, int width, int height, Paint filter) {
-        Bitmap target = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-        new Canvas(target).drawBitmap(source, null, new Rect(0, 0, width, height), filter);
-        return target;
+    /**
+     * Fits a bitmap inside a square of {@code maxDimension} on its longest side while preserving
+     * aspect ratio. Never upscales the cap: returned dimensions are at most maxDimension.
+     */
+    static int[] fitWithinMaxDimension(int width, int height, int maxDimension) {
+        if (width <= 0 || height <= 0 || maxDimension <= 0) {
+            throw new IllegalArgumentException("Dimensions and cap must be positive");
+        }
+        int longest = Math.max(width, height);
+        if (longest <= maxDimension) {
+            return new int[]{width, height};
+        }
+        float ratio = (float) maxDimension / longest;
+        int fittedWidth = Math.max(1, Math.round(width * ratio));
+        int fittedHeight = Math.max(1, Math.round(height * ratio));
+        return new int[]{Math.min(maxDimension, fittedWidth), Math.min(maxDimension, fittedHeight)};
     }
 
-    private static void drawBloom(Bitmap output, Bitmap glow, float alpha) {
+    private static void drawBloomScaled(Bitmap output, Bitmap glow, float alpha, Paint filter) {
         if (glow == null) {
             return;
         }
-        Paint blend = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        Paint blend = new Paint(filter);
         blend.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SCREEN));
         blend.setAlpha(Math.round(clamp01(alpha) * 255f));
-        new Canvas(output).drawBitmap(glow, 0f, 0f, blend);
+        new Canvas(output).drawBitmap(glow, null,
+                new Rect(0, 0, output.getWidth(), output.getHeight()), blend);
     }
 
     private static void recycleBitmap(Bitmap bitmap) {

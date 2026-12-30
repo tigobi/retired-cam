@@ -15,6 +15,10 @@ public final class GallerySelectionState {
 
     private boolean active;
     private final LinkedHashSet<Integer> selectedPositions = new LinkedHashSet<>();
+    private final LinkedHashSet<Integer> rangeBasePositions = new LinkedHashSet<>();
+    private boolean rangeDragging;
+    private int rangeAnchor = -1;
+    private int rangeCurrent = -1;
 
     public boolean isActive() {
         return active;
@@ -25,6 +29,7 @@ public final class GallerySelectionState {
      */
     public void enterWith(int position) {
         active = true;
+        clearRangeState();
         selectedPositions.clear();
         if (position >= 0) {
             selectedPositions.add(position);
@@ -36,12 +41,84 @@ public final class GallerySelectionState {
      */
     public void enterEmpty() {
         active = true;
+        clearRangeState();
         selectedPositions.clear();
     }
 
     public void exit() {
         active = false;
+        clearRangeState();
         selectedPositions.clear();
+    }
+
+    private void clearRangeState() {
+        rangeDragging = false;
+        rangeAnchor = -1;
+        rangeCurrent = -1;
+        rangeBasePositions.clear();
+    }
+
+    /**
+     * Starts a long-press drag range from {@code anchorPosition}. In inactive state this enters
+     * selection mode with the anchor selected; while already selecting, existing selections are
+     * kept as the base and the dragged range is added without clearing them.
+     */
+    public void beginRangeSelection(int anchorPosition) {
+        if (anchorPosition < 0) {
+            return;
+        }
+        if (!active) {
+            active = true;
+            selectedPositions.clear();
+        }
+        rangeBasePositions.clear();
+        rangeBasePositions.addAll(selectedPositions);
+        rangeAnchor = anchorPosition;
+        rangeCurrent = anchorPosition;
+        rangeDragging = true;
+        applyRangeSelection();
+    }
+
+    /**
+     * Moves the drag end to {@code currentPosition}. The contiguous range between anchor and
+     * current is rebuilt over the pre-drag base, so dragging back shrinks previously added cells
+     * without dropping selections that existed before this drag started.
+     */
+    public void updateRangeSelection(int currentPosition) {
+        if (!rangeDragging || currentPosition < 0) {
+            return;
+        }
+        rangeCurrent = currentPosition;
+        applyRangeSelection();
+    }
+
+    public void endRangeSelection() {
+        rangeDragging = false;
+        rangeAnchor = -1;
+        rangeCurrent = -1;
+        rangeBasePositions.clear();
+    }
+
+    public boolean isRangeDragging() {
+        return rangeDragging;
+    }
+
+    public int getRangeAnchor() {
+        return rangeAnchor;
+    }
+
+    public int getRangeCurrent() {
+        return rangeCurrent;
+    }
+
+    private void applyRangeSelection() {
+        selectedPositions.clear();
+        selectedPositions.addAll(rangeBasePositions);
+        int start = Math.min(rangeAnchor, rangeCurrent);
+        int end = Math.max(rangeAnchor, rangeCurrent);
+        for (int position = start; position <= end; position++) {
+            selectedPositions.add(position);
+        }
     }
 
     /**

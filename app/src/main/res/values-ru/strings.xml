@@ -6,7 +6,6 @@
     <string name="flash_auto">ВСПЫШКА АВТО</string>
     <string name="lens_rear">ОСНОВНАЯ</string>
     <string name="lens_front">ФРОНТАЛЬНАЯ</string>
-    <string name="reload_label">ПЕРЕЗАРЯД</string>
 
     <string name="cd_flash">Переключить вспышку</string>
     <string name="cd_lens">Переключить камеру</string>

@@ -6,6 +6,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.util.AttributeSet;
 import android.view.HapticFeedbackConstants;
@@ -55,6 +56,7 @@ public class RevolverCylinderView extends View {
     private static final float MAX_FLING_VELOCITY = 2600f;
     private static final long MAX_INERTIA_NANOS = 4_200_000_000L;
     private static final float TOP_CHAMBER_PRESS_DEPTH = 0.060f;
+    private static final float HUB_PRESS_SCALE = 0.90f;
     private static final float DRUM_STROKE_WIDTH_DP = 1.4f;
 
     private static final int COLOR_DRUM_FILL = 0xFF1B1B1F;
@@ -62,9 +64,8 @@ public class RevolverCylinderView extends View {
     private static final int COLOR_KNURL_TICK = 0xFF26262A;
     private static final int COLOR_LOCK_NOTCH = 0xFF3A3A42;
     private static final int COLOR_EXTRACTOR_FILL = 0xFF1D1D22;
-    private static final int COLOR_EXTRACTOR_STROKE = 0xFF383840;
-    private static final int COLOR_EJECTOR_FILL = 0xFF0B0B0D;
-    private static final int COLOR_PIVOT_DOT = 0xFF4A4A52;
+    private static final int COLOR_EXTRACTOR_STROKE = 0xFF3C3C44;
+    private static final int COLOR_HUB_RELOAD = 0xFFF2F2F2;
     private static final int COLOR_BORE_FILL = 0xFF09090B;
     private static final int COLOR_BORE_STROKE = 0xFF2C2C32;
     private static final int COLOR_BRASS_INACTIVE = 0xFF87734C;
@@ -108,6 +109,9 @@ public class RevolverCylinderView extends View {
     private boolean topChamberPressed;
     private float topChamberPressProgress;
     private ValueAnimator topChamberPressAnimator;
+    private boolean hubPressed;
+    private float hubPressScale = 1f;
+    private ValueAnimator hubPressAnimator;
     private final boolean[] spentPrimers = new boolean[RevolverPhysics.SECTOR_COUNT];
     private final FilmStyle[] chamberStyles = new FilmStyle[RevolverPhysics.SECTOR_COUNT];
 
@@ -115,6 +119,7 @@ public class RevolverCylinderView extends View {
     private boolean dragging;
     private boolean longPressFired;
     private boolean topChamberCandidate;
+    private boolean hubCandidate;
     private int activePointerId = MotionEvent.INVALID_POINTER_ID;
     private float downX;
     private float downY;
@@ -136,10 +141,7 @@ public class RevolverCylinderView extends View {
     private float topFireHitRadius;
     private float extractorStarOuterRadius;
     private float hubRadius;
-    private float spannerHoleOffset;
-    private float spannerHoleRadius;
-    private float ejectorPinRadius;
-    private float pivotRadius;
+    private float hubHitRadius;
     private float indicatorDotRadius;
     private float labelCenteredBaseline;
     private float labelBaseTextSize;
@@ -155,6 +157,7 @@ public class RevolverCylinderView extends View {
     private final Path dialTicksPath = new Path();
     private final Path lockNotchesPath = new Path();
     private final Path topTickPath = new Path();
+    private final Path hubReloadPath = new Path();
 
     // Flat solid-colour paints cached once.
     private final Paint drumFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -163,8 +166,7 @@ public class RevolverCylinderView extends View {
     private final Paint lockNotchPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint extractorFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint extractorStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint ejectorPinPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint pivotDotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint hubReloadPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint boreFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint boreStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint brassPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -181,7 +183,8 @@ public class RevolverCylinderView extends View {
     private final Runnable longPressRunnable = new Runnable() {
         @Override
         public void run() {
-            if (!pointerDown || dragging || longPressFired || topChamberCandidate) {
+            if (!pointerDown || dragging || longPressFired || topChamberCandidate
+                    || hubCandidate) {
                 return;
             }
             longPressFired = true;
@@ -233,13 +236,14 @@ public class RevolverCylinderView extends View {
         extractorFillPaint.setStyle(Paint.Style.FILL);
         extractorFillPaint.setColor(COLOR_EXTRACTOR_FILL);
         extractorStrokePaint.setStyle(Paint.Style.STROKE);
-        extractorStrokePaint.setStrokeWidth(Math.max(1f, density));
-        extractorStrokePaint.setStrokeJoin(Paint.Join.MITER);
+        extractorStrokePaint.setStrokeWidth(1.2f * density);
+        extractorStrokePaint.setStrokeJoin(Paint.Join.ROUND);
         extractorStrokePaint.setColor(COLOR_EXTRACTOR_STROKE);
-        ejectorPinPaint.setStyle(Paint.Style.FILL);
-        ejectorPinPaint.setColor(COLOR_EJECTOR_FILL);
-        pivotDotPaint.setStyle(Paint.Style.FILL);
-        pivotDotPaint.setColor(COLOR_PIVOT_DOT);
+        hubReloadPaint.setStyle(Paint.Style.STROKE);
+        hubReloadPaint.setStrokeWidth(1.5f * density);
+        hubReloadPaint.setStrokeCap(Paint.Cap.ROUND);
+        hubReloadPaint.setStrokeJoin(Paint.Join.ROUND);
+        hubReloadPaint.setColor(COLOR_HUB_RELOAD);
 
         boreFillPaint.setStyle(Paint.Style.FILL);
         boreFillPaint.setColor(COLOR_BORE_FILL);
@@ -454,16 +458,14 @@ public class RevolverCylinderView extends View {
         topFireHitRadius = activeRingRadius + activeRingPaint.getStrokeWidth() * 0.5f + 2f * density;
         extractorStarOuterRadius = radius * RevolverGeometry.STAR_OUTER_TO_DRUM_RATIO;
         hubRadius = extractorStarOuterRadius * 0.80f;
-        ejectorPinRadius = radius * RevolverGeometry.EJECTOR_PIN_TO_DRUM_RATIO;
-        pivotRadius = Math.max(1.4f * density, radius * RevolverGeometry.EJECTOR_DOT_TO_DRUM_RATIO);
-        spannerHoleOffset = (hubRadius + ejectorPinRadius) * 0.52f;
-        spannerHoleRadius = Math.max(1.6f * density, hubRadius * 0.13f);
+        hubHitRadius = Math.max(hubRadius + 8f * density, 26f * density);
         indicatorDotRadius = 1.8f * density;
 
         buildDrumSilhouette();
         buildDialTicks();
         buildTopTick();
         buildChamberCoordinates();
+        buildHubReloadPath();
 
         labelBaseTextSize = chamberRadius * RevolverGeometry.LABEL_TEXT_SIZE_TO_CHAMBER_RATIO;
         labelMaxWidth = innerPrimerRadius * RevolverGeometry.LABEL_MAX_WIDTH_TO_INNER_PRIMER_RATIO;
@@ -558,6 +560,40 @@ public class RevolverCylinderView extends View {
         }
     }
 
+    /**
+     * Caches the flat circular reload arrow drawn inside the tappable center hub. Built once in
+     * onSizeChanged so onDraw never allocates.
+     */
+    private void buildHubReloadPath() {
+        hubReloadPath.reset();
+        float arcRadius = hubRadius * 0.52f;
+        RectF oval = new RectF(
+                centerX - arcRadius, centerY - arcRadius,
+                centerX + arcRadius, centerY + arcRadius);
+        float startAngle = 40f;
+        float sweepAngle = 290f;
+        hubReloadPath.arcTo(oval, startAngle, sweepAngle, true);
+        float endAngle = startAngle + sweepAngle;
+        double radians = Math.toRadians(endAngle);
+        float cos = (float) Math.cos(radians);
+        float sin = (float) Math.sin(radians);
+        float tipX = centerX + cos * arcRadius;
+        float tipY = centerY + sin * arcRadius;
+        float tangentX = -sin;
+        float tangentY = cos;
+        float headLength = Math.max(2.8f * density, hubRadius * 0.34f);
+        float headHalfWidth = Math.max(2.2f * density, hubRadius * 0.24f);
+        float baseX = tipX - tangentX * headLength;
+        float baseY = tipY - tangentY * headLength;
+        float wing1X = baseX + cos * headHalfWidth;
+        float wing1Y = baseY + sin * headHalfWidth;
+        float wing2X = baseX - cos * headHalfWidth;
+        float wing2Y = baseY - sin * headHalfWidth;
+        hubReloadPath.moveTo(wing1X, wing1Y);
+        hubReloadPath.lineTo(tipX, tipY);
+        hubReloadPath.lineTo(wing2X, wing2Y);
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
@@ -576,14 +612,6 @@ public class RevolverCylinderView extends View {
         canvas.drawPath(lockNotchesPath, lockNotchPaint);
         canvas.drawPath(drumSilhouettePath, drumStrokePaint);
 
-        // Flat circular machined camera spanner-nut hub rotating over the central ejector pin.
-        canvas.drawCircle(centerX, centerY, hubRadius, extractorFillPaint);
-        canvas.drawCircle(centerX, centerY, hubRadius, extractorStrokePaint);
-        canvas.drawCircle(centerX - spannerHoleOffset, centerY, spannerHoleRadius, ejectorPinPaint);
-        canvas.drawCircle(centerX + spannerHoleOffset, centerY, spannerHoleRadius, ejectorPinPaint);
-        canvas.drawCircle(centerX, centerY, ejectorPinRadius, ejectorPinPaint);
-        canvas.drawCircle(centerX, centerY, pivotRadius, pivotDotPaint);
-
         // Six flat chambers; labels stay upright because each text block counter-rotates.
         for (int index = 0; index < RevolverPhysics.SECTOR_COUNT; index++) {
             canvas.save();
@@ -591,6 +619,16 @@ public class RevolverCylinderView extends View {
             drawChamber(canvas, index, index == activeIndex, drawAngle);
             canvas.restore();
         }
+        canvas.restore();
+
+        // Clean circular flat hub is the Reload button: pressed scale, then arrow stays upright
+        // relative to the UI in landscape via deviceRotationDeg.
+        canvas.save();
+        canvas.scale(hubPressScale, hubPressScale, centerX, centerY);
+        canvas.drawCircle(centerX, centerY, hubRadius, extractorFillPaint);
+        canvas.drawCircle(centerX, centerY, hubRadius, extractorStrokePaint);
+        canvas.rotate(deviceRotationDeg, centerX, centerY);
+        canvas.drawPath(hubReloadPath, hubReloadPaint);
         canvas.restore();
 
         // Clean fixed orange triangle just above the active 12 o'clock chamber.
@@ -697,6 +735,10 @@ public class RevolverCylinderView extends View {
             topChamberPressed = false;
             animateTopChamberPressTo(0f);
         }
+        if (hubPressed) {
+            hubPressed = false;
+            animateHubPressTo(1f);
+        }
         angularVelocityDegPerSec = 0f;
         motionMode = MODE_IDLE;
         pointerDown = true;
@@ -708,8 +750,13 @@ public class RevolverCylinderView extends View {
         lastMoveNanos = System.nanoTime();
         smoothedDragVelocity = 0f;
 
-        topChamberCandidate = shutterEnabled && isTopFireTouch(downX, downY);
-        if (topChamberCandidate) {
+        hubCandidate = isHubTouch(downX, downY);
+        topChamberCandidate = !hubCandidate && shutterEnabled && isTopFireTouch(downX, downY);
+        if (hubCandidate) {
+            hubPressed = true;
+            animateHubPressTo(HUB_PRESS_SCALE);
+            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+        } else if (topChamberCandidate) {
             topChamberPressed = true;
             animateTopChamberPressTo(1f);
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
@@ -718,7 +765,7 @@ public class RevolverCylinderView extends View {
         if (getParent() != null) {
             getParent().requestDisallowInterceptTouchEvent(true);
         }
-        if (topChamberCandidate) {
+        if (topChamberCandidate || hubCandidate) {
             return;
         }
 
@@ -737,6 +784,27 @@ public class RevolverCylinderView extends View {
         }
         float x = event.getX(pointerIndex);
         float y = event.getY(pointerIndex);
+
+        if (hubCandidate) {
+            float moveX = x - downX;
+            float moveY = y - downY;
+            if (moveX * moveX + moveY * moveY <= touchSlop * touchSlop) {
+                return;
+            }
+            // Swiping from the Reload hub falls back to normal drum drag.
+            hubCandidate = false;
+            if (hubPressed) {
+                hubPressed = false;
+                animateHubPressTo(1f);
+            }
+            dragging = true;
+            notifyInteractionStarted();
+            removeCallbacks(longPressRunnable);
+            lastTouchAngle = touchAngle(x, y);
+            lastMoveNanos = System.nanoTime();
+            smoothedDragVelocity = 0f;
+            return;
+        }
 
         if (topChamberCandidate) {
             float moveX = x - downX;
@@ -799,14 +867,29 @@ public class RevolverCylinderView extends View {
         boolean wasLongPress = longPressFired;
         boolean wasTopCandidate = topChamberCandidate;
         boolean wasTopPressed = topChamberPressed;
+        boolean wasHubCandidate = hubCandidate;
+        boolean wasHubPressed = hubPressed;
         pointerDown = false;
         dragging = false;
         longPressFired = false;
         topChamberCandidate = false;
         topChamberPressed = false;
+        hubCandidate = false;
+        hubPressed = false;
         activePointerId = MotionEvent.INVALID_POINTER_ID;
 
         if (!wasDown) {
+            return;
+        }
+        if (wasHubCandidate) {
+            animateHubPressTo(1f);
+            if (wasHubPressed && isHubTouch(event.getX(), event.getY())) {
+                performClick();
+                if (listener != null) {
+                    listener.onReloadRequested();
+                }
+            }
+            invalidate();
             return;
         }
         if (wasTopCandidate) {
@@ -847,16 +930,26 @@ public class RevolverCylinderView extends View {
         }
         boolean wasLongPress = longPressFired;
         boolean wasTopCandidate = topChamberCandidate;
-        boolean wasDragging = dragging && !wasLongPress && !wasTopCandidate;
+        boolean wasHubCandidate = hubCandidate;
+        boolean wasDragging = dragging && !wasLongPress && !wasTopCandidate && !wasHubCandidate;
         pointerDown = false;
         dragging = false;
         longPressFired = false;
         topChamberCandidate = false;
+        hubCandidate = false;
         if (topChamberPressed) {
             topChamberPressed = false;
             animateTopChamberPressTo(0f);
         }
+        if (hubPressed) {
+            hubPressed = false;
+            animateHubPressTo(1f);
+        }
         activePointerId = MotionEvent.INVALID_POINTER_ID;
+        if (wasHubCandidate) {
+            invalidate();
+            return;
+        }
         if (wasTopCandidate) {
             invalidate();
             return;
@@ -904,6 +997,31 @@ public class RevolverCylinderView extends View {
     private boolean isTopFireTouch(float x, float y) {
         int hit = hitTestChamberAt(x, y, topFireHitRadius);
         return hit >= 0 && hit == RevolverPhysics.firingChamberIndex(angleDeg);
+    }
+
+    private boolean isHubTouch(float x, float y) {
+        float dx = x - centerX;
+        float dy = y - centerY;
+        return dx * dx + dy * dy <= hubHitRadius * hubHitRadius;
+    }
+
+    private void animateHubPressTo(float target) {
+        if (hubPressAnimator != null) {
+            hubPressAnimator.cancel();
+            hubPressAnimator = null;
+        }
+        if (Math.abs(target - hubPressScale) < 0.001f) {
+            hubPressScale = target;
+            invalidate();
+            return;
+        }
+        hubPressAnimator = ValueAnimator.ofFloat(hubPressScale, target);
+        hubPressAnimator.setDuration(target < hubPressScale ? 80L : 135L);
+        hubPressAnimator.addUpdateListener(animation -> {
+            hubPressScale = (float) animation.getAnimatedValue();
+            invalidate();
+        });
+        hubPressAnimator.start();
     }
 
     private void animateTopChamberPressTo(float target) {
@@ -1072,6 +1190,11 @@ public class RevolverCylinderView extends View {
         dragging = false;
         longPressFired = false;
         topChamberCandidate = false;
+        hubCandidate = false;
+        if (hubPressed) {
+            hubPressed = false;
+            animateHubPressTo(1f);
+        }
         activePointerId = MotionEvent.INVALID_POINTER_ID;
         if (getParent() != null) {
             getParent().requestDisallowInterceptTouchEvent(false);
@@ -1086,6 +1209,12 @@ public class RevolverCylinderView extends View {
             deviceRotationAnimator.cancel();
             deviceRotationAnimator = null;
         }
+        if (hubPressAnimator != null) {
+            hubPressAnimator.cancel();
+            hubPressAnimator = null;
+        }
+        hubPressed = false;
+        hubPressScale = 1f;
         motionMode = MODE_IDLE;
         angularVelocityDegPerSec = 0f;
         super.onDetachedFromWindow();

@@ -5,7 +5,6 @@ import android.content.ContentResolver;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Handler;
-import android.view.HapticFeedbackConstants;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -37,15 +36,10 @@ final class GalleryGridAdapter extends RecyclerView.Adapter<GalleryGridAdapter.P
         void onPhotoClick(int position);
     }
 
-    interface OnPhotoLongClickListener {
-        void onPhotoLongClick(int position);
-    }
-
     private final ContentResolver resolver;
     private final Executor executor;
     private final Handler mainHandler;
     private final OnPhotoClickListener clickListener;
-    private final OnPhotoLongClickListener longClickListener;
     private static final Object PAYLOAD_SELECTION = new Object();
     private final AtomicBoolean active = new AtomicBoolean(true);
     private final List<GalleryPhoto> photos = new ArrayList<>();
@@ -53,13 +47,11 @@ final class GalleryGridAdapter extends RecyclerView.Adapter<GalleryGridAdapter.P
     private boolean selectionMode;
 
     GalleryGridAdapter(ContentResolver resolver, Executor executor, Handler mainHandler,
-                       OnPhotoClickListener clickListener,
-                       OnPhotoLongClickListener longClickListener) {
+                       OnPhotoClickListener clickListener) {
         this.resolver = resolver;
         this.executor = executor;
         this.mainHandler = mainHandler;
         this.clickListener = clickListener;
-        this.longClickListener = longClickListener;
     }
 
     @SuppressLint("NotifyDataSetChanged")
@@ -229,15 +221,6 @@ final class GalleryGridAdapter extends RecyclerView.Adapter<GalleryGridAdapter.P
                 if (position != RecyclerView.NO_POSITION && position < photos.size()) {
                     clickListener.onPhotoClick(position);
                 }
-            });
-            itemView.setOnLongClickListener(v -> {
-                int position = getBindingAdapterPosition();
-                if (position == RecyclerView.NO_POSITION || position >= photos.size()) {
-                    return false;
-                }
-                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                longClickListener.onPhotoLongClick(position);
-                return true;
             });
         }
     }

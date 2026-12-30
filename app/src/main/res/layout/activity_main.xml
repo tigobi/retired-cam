@@ -190,15 +190,15 @@
 
         <LinearLayout
             android:id="@+id/firePromptContainer"
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:gravity="center"
             android:orientation="horizontal"
             android:paddingStart="6dp"
             android:paddingEnd="6dp"
             app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintEnd_toStartOf="@id/shoulderReloadButton"
-            app:layout_constraintStart_toEndOf="@id/drumModeToggle"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent">
 
             <TextView
@@ -227,43 +227,6 @@
                 android:textSize="13sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/shoulderReloadButton"
-            android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:background="@drawable/bg_control"
-            android:clickable="true"
-            android:contentDescription="@string/cd_reload"
-            android:focusable="true"
-            android:foreground="?attr/selectableItemBackground"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="9dp"
-            android:paddingEnd="9dp"
-            app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintTop_toTopOf="parent">
-
-            <ImageView
-                android:layout_width="14dp"
-                android:layout_height="14dp"
-                android:importantForAccessibility="no"
-                android:src="@drawable/ic_reload"
-                app:tint="@color/fg" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:fontFamily="monospace"
-                android:includeFontPadding="false"
-                android:letterSpacing="0.02"
-                android:text="@string/reload_label"
-                android:textColor="@color/fg"
-                android:textSize="10sp"
-                android:textStyle="bold" />
         </LinearLayout>
     </androidx.constraintlayout.widget.ConstraintLayout>
 

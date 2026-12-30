@@ -113,7 +113,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public class MainActivity extends AppCompatActivity {
     private static final String TAG = "RetiredCam";
-    private static final long BADGE_VISIBLE_MS = 1500L;
+    private static final long BADGE_VISIBLE_MS = 700L;
     private static final long BADGE_FADE_OUT_MS = 180L;
     private static final long EV_STEPPER_COLLAPSE_DELAY_MS = 2500L;
     private static final long SCREEN_FLASH_FADE_IN_MS = 60L;
@@ -122,7 +122,7 @@ public class MainActivity extends AppCompatActivity {
     private static final long SCREEN_FLASH_MIN_TIMEOUT_MS = 800L;
     private static final long SCREEN_FLASH_MAX_TIMEOUT_MS = 3000L;
     private static final long ORIENTATION_ANIMATION_MS = 180L;
-    private static final int MAX_PENDING_CAPTURE_JOBS = 12;
+    private static final int MAX_PENDING_CAPTURE_JOBS = 24;
     private static final String STATE_PREFS = ResolutionPreset.PREFS_NAME;
     private static final String KEY_FRAME_COUNTER = "frame_counter";
     private static final String KEY_ROLL_MODE = "roll_mode";
@@ -131,7 +131,7 @@ public class MainActivity extends AppCompatActivity {
     private static final String KEY_HAS_SEEN_GUIDE = "has_seen_guide";
     private static final String KEY_GUIDE_REOPEN_PENDING = "guide_reopen_pending";
     private static final float HERO_VISIBLE_FRACTION = 0.55f;
-    private static final float HERO_BOTTOM_INSET_CLEARANCE_DP = 4f;
+    private static final float HERO_BOTTOM_INSET_CLEARANCE_DP = 14f;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Random random = new Random();
@@ -165,7 +165,6 @@ public class MainActivity extends AppCompatActivity {
     private TextView autoModeLabel;
     private TextView lockModeLabel;
     private View drumModeToggle;
-    private View shoulderReloadButton;
     private PreviewVignetteView previewVignette;
     private AspectMaskView aspectMaskView;
     private FocusReticleView focusReticleView;
@@ -232,6 +231,7 @@ public class MainActivity extends AppCompatActivity {
     private boolean manualFocalOverride;
     private float currentZoomRatio = 1.0f;
     private boolean isCapturing;
+    private boolean inFlightCapture;
     private int captureGeneration;
     private int appliedSnappedOrientation = DeviceOrientationMapper.PORTRAIT;
     private OrientationEventListener orientationListener;
@@ -416,7 +416,6 @@ public class MainActivity extends AppCompatActivity {
         drumModeToggle = findViewById(R.id.drumModeToggle);
         autoModeLabel = findViewById(R.id.autoModeLabel);
         lockModeLabel = findViewById(R.id.lockModeLabel);
-        shoulderReloadButton = findViewById(R.id.shoulderReloadButton);
         hudFrameCounter = findViewById(R.id.hudFrameCounter);
         hudExposure = findViewById(R.id.hudExposure);
         hudZoom = findViewById(R.id.hudZoom);
@@ -455,7 +454,6 @@ public class MainActivity extends AppCompatActivity {
         lensButton.setOnClickListener(v -> toggleLens());
         helpButton.setOnClickListener(v -> showGuideDialog(false));
         hudResolution.setOnClickListener(v -> cycleResolutionPreset());
-        shoulderReloadButton.setOnClickListener(v -> requestReload());
         thumbnailButton.setOnClickListener(v -> openGallery());
         orientationListener = new OrientationEventListener(this) {
             @Override
@@ -530,6 +528,7 @@ public class MainActivity extends AppCompatActivity {
         animateControlRotation(lensButton, uiRotation);
         animateControlRotation(hudExposure, uiRotation);
         animateControlRotation(hudZoom, uiRotation);
+        animateControlRotation(styleBadge, uiRotation);
         if (revolverView != null) {
             revolverView.setDeviceRotationDeg(uiRotation);
         }
@@ -983,6 +982,7 @@ public class MainActivity extends AppCompatActivity {
             updateLensUi();
             updateExposureUi();
             updateZoomUi();
+            applyFocalForCurrentMode();
         } else {
             clearCameraReferences();
             updateFlashUi();
@@ -1005,6 +1005,7 @@ public class MainActivity extends AppCompatActivity {
         cameraControl = null;
         cameraBound = false;
         imageCapture = null;
+        inFlightCapture = false;
         hasFlashUnit = false;
         exposureSupported = false;
         exposureRange = null;
@@ -1058,7 +1059,6 @@ public class MainActivity extends AppCompatActivity {
             nativeEquivalentFocalMm = readNativeEquivalentFocalLength(camera);
             observeZoom(camera);
             cameraBound = true;
-            applyFocalForCurrentMode();
             return true;
         } catch (RuntimeException error) {
             Log.w(TAG, "Unable to bind camera lens " + facing, error);
@@ -1225,7 +1225,7 @@ public class MainActivity extends AppCompatActivity {
     private void applyFocalLength(int targetFocalMm, boolean manualOverride) {
         final CameraControl control = cameraControl;
         final ZoomState state = currentZoomState();
-        if (control == null || !isZoomSupported(state)) {
+        if (control == null) {
             manualFocalOverride = false;
             currentZoomRatio = state == null ? 1.0f : state.getZoomRatio();
             currentFocalLengthMm = FocalLengthMapper.effectiveFocalLengthMm(
@@ -1233,13 +1233,31 @@ public class MainActivity extends AppCompatActivity {
             updateZoomUi();
             return;
         }
-        float minZoom = state.getMinZoomRatio();
-        float maxZoom = state.getMaxZoomRatio();
+        float minZoom;
+        float maxZoom;
+        if (isZoomSupported(state)) {
+            minZoom = state.getMinZoomRatio();
+            maxZoom = state.getMaxZoomRatio();
+        } else if (state == null) {
+            // CameraX may not have emitted its first ZoomState immediately after bind. Apply the
+            // selected chamber's native focal length optimistically with safe default bounds so
+            // launching on GR IIIx 40MM shows 40MM right away instead of the 25MM lens baseline.
+            minZoom = 0.5f;
+            maxZoom = 100f;
+        } else {
+            // Fixed-lens camera: zoom is unavailable, report the actual ratio.
+            manualFocalOverride = false;
+            currentZoomRatio = state.getZoomRatio();
+            currentFocalLengthMm = FocalLengthMapper.effectiveFocalLengthMm(
+                    nativeEquivalentFocalMm, currentZoomRatio);
+            updateZoomUi();
+            return;
+        }
         float targetRatio = FocalLengthMapper.zoomRatioForFocalLength(
                 targetFocalMm, nativeEquivalentFocalMm, minZoom, maxZoom);
         int targetFocal = FocalLengthMapper.effectiveFocalLengthMm(
                 nativeEquivalentFocalMm, targetRatio);
-        float previousRatio = state.getZoomRatio();
+        float previousRatio = state == null ? currentZoomRatio : state.getZoomRatio();
         int previousFocal = currentFocalLengthMm;
         boolean previousManual = manualFocalOverride;
 
@@ -1642,7 +1660,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void updateShutterEnabled() {
         boolean canShoot = hasCameraPermission() && cameraBound && !isCapturing
-                && !permissionPanelVisible && !rollExportInProgress
+                && !inFlightCapture && !permissionPanelVisible && !rollExportInProgress
                 && canAcceptCaptureJob();
         revolverView.setShutterEnabled(canShoot);
     }
@@ -1653,7 +1671,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void onShutterPressed() {
-        if (isCapturing || rollExportInProgress) {
+        if (isCapturing || inFlightCapture || rollExportInProgress) {
             return;
         }
         if (!hasCameraPermission()) {
@@ -1666,7 +1684,8 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         if (!canAcceptCaptureJob()) {
-            Toast.makeText(this, R.string.processing_failed, Toast.LENGTH_SHORT).show();
+            // Queue is briefly full: keep the shutter disabled until a worker frees a slot.
+            updateShutterEnabled();
             return;
         }
 
@@ -1697,49 +1716,49 @@ public class MainActivity extends AppCompatActivity {
                     capturedStyle, mirror, intoRoll, captureTimeMillis, capturePreset,
                     capturedFocalLengthMm, captureToken, selectedChamber, burstSessionId);
             pendingBurstRequest = request;
-            try {
-                capture.takePicture(ContextCompat.getMainExecutor(this),
-                        new ImageCapture.OnImageCapturedCallback() {
-                            @Override
-                            public void onCaptureSuccess(@NonNull ImageProxy image) {
-                                JpegFrame frame;
-                                try {
-                                    frame = extractJpegFrame(image);
-                                } catch (RuntimeException error) {
-                                    Log.e(TAG, "Unable to extract first HOLGA frame", error);
-                                    abortAutoBurst(R.string.capture_failed, captureToken);
-                                    return;
-                                }
-                                if (isDestroyed() || request.captureToken != captureGeneration
-                                        || !autoBurstController.onFirstFrameCaptured(
-                                        burstSessionId)) {
-                                    if (!isDestroyed()) {
-                                        releaseCaptureLock(captureToken);
-                                    }
-                                    return;
-                                }
-                                pendingBurstFirstFrame = frame;
-                                Runnable secondShot = () -> {
-                                    pendingBurstSecondRunnable = null;
-                                    captureAutoBurstSecondFrame(request);
-                                };
-                                pendingBurstSecondRunnable = secondShot;
-                                mainHandler.postDelayed(
-                                        secondShot, AutoBurstController.BURST_DELAY_MS);
-                            }
-
-                            @Override
-                            public void onError(@NonNull ImageCaptureException exception) {
-                                if (isDestroyed() || request.captureToken != captureGeneration
-                                        || !autoBurstController.isActive(burstSessionId)) {
-                                    return;
-                                }
-                                Log.e(TAG, "HOLGA first frame failed", exception);
+            boolean started = startImageCapture(capture,
+                    new ImageCapture.OnImageCapturedCallback() {
+                        @Override
+                        public void onCaptureSuccess(@NonNull ImageProxy image) {
+                            unlockInFlightCapture();
+                            JpegFrame frame;
+                            try {
+                                frame = extractJpegFrame(image);
+                            } catch (RuntimeException error) {
+                                Log.e(TAG, "Unable to extract first HOLGA frame", error);
                                 abortAutoBurst(R.string.capture_failed, captureToken);
+                                return;
                             }
-                        });
-            } catch (RuntimeException error) {
-                Log.e(TAG, "Unable to start HOLGA first frame", error);
+                            if (isDestroyed() || request.captureToken != captureGeneration
+                                    || !autoBurstController.onFirstFrameCaptured(
+                                    burstSessionId)) {
+                                if (!isDestroyed()) {
+                                    releaseCaptureLock(captureToken);
+                                }
+                                return;
+                            }
+                            pendingBurstFirstFrame = frame;
+                            Runnable secondShot = () -> {
+                                pendingBurstSecondRunnable = null;
+                                captureAutoBurstSecondFrame(request);
+                            };
+                            pendingBurstSecondRunnable = secondShot;
+                            mainHandler.postDelayed(
+                                    secondShot, AutoBurstController.BURST_DELAY_MS);
+                        }
+
+                        @Override
+                        public void onError(@NonNull ImageCaptureException exception) {
+                            unlockInFlightCapture();
+                            if (isDestroyed() || request.captureToken != captureGeneration
+                                    || !autoBurstController.isActive(burstSessionId)) {
+                                return;
+                            }
+                            Log.e(TAG, "HOLGA first frame failed", exception);
+                            abortAutoBurst(R.string.capture_failed, captureToken);
+                        }
+                    });
+            if (!started) {
                 abortAutoBurst(R.string.capture_failed, captureToken);
             }
             return;
@@ -1761,33 +1780,33 @@ public class MainActivity extends AppCompatActivity {
         final CaptureRequest request = new CaptureRequest(
                 capturedStyle, mirror, intoRoll, captureTimeMillis, capturePreset,
                 capturedFocalLengthMm, captureToken, selectedChamber, 0);
-        try {
-            capture.takePicture(ContextCompat.getMainExecutor(this),
-                    new ImageCapture.OnImageCapturedCallback() {
-                        @Override
-                        public void onCaptureSuccess(@NonNull ImageProxy image) {
-                            JpegFrame frame;
-                            try {
-                                frame = extractJpegFrame(image);
-                            } catch (RuntimeException error) {
-                                Log.e(TAG, "Unable to extract JPEG frame", error);
-                                finishCaptureWithError(R.string.capture_failed, captureToken);
-                                return;
-                            }
-                            releaseCaptureLock(captureToken);
-                            if (!enqueueJpegJob(() -> processCapturedJpeg(frame, request))) {
-                                finishCaptureWithError(R.string.processing_failed, captureToken);
-                            }
-                        }
-
-                        @Override
-                        public void onError(@NonNull ImageCaptureException exception) {
-                            Log.e(TAG, "ImageCapture failed", exception);
+        boolean started = startImageCapture(capture,
+                new ImageCapture.OnImageCapturedCallback() {
+                    @Override
+                    public void onCaptureSuccess(@NonNull ImageProxy image) {
+                        unlockInFlightCapture();
+                        JpegFrame frame;
+                        try {
+                            frame = extractJpegFrame(image);
+                        } catch (RuntimeException error) {
+                            Log.e(TAG, "Unable to extract JPEG frame", error);
                             finishCaptureWithError(R.string.capture_failed, captureToken);
+                            return;
                         }
-                    });
-        } catch (RuntimeException error) {
-            Log.e(TAG, "Unable to start capture", error);
+                        releaseCaptureLock(captureToken);
+                        if (!enqueueJpegJob(() -> processCapturedJpeg(frame, request))) {
+                            finishCaptureWithError(R.string.processing_failed, captureToken);
+                        }
+                    }
+
+                    @Override
+                    public void onError(@NonNull ImageCaptureException exception) {
+                        unlockInFlightCapture();
+                        Log.e(TAG, "ImageCapture failed", exception);
+                        finishCaptureWithError(R.string.capture_failed, captureToken);
+                    }
+                });
+        if (!started) {
             finishCaptureWithError(R.string.capture_failed, captureToken);
         }
     }
@@ -1806,62 +1825,62 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         soundHelper.playShutter();
-        try {
-            capture.takePicture(ContextCompat.getMainExecutor(this),
-                    new ImageCapture.OnImageCapturedCallback() {
-                        @Override
-                        public void onCaptureSuccess(@NonNull ImageProxy image) {
-                            if (!autoBurstController.isWaitingForSecond(request.burstSessionId)) {
-                                closeImageProxy(image);
-                                return;
-                            }
-                            JpegFrame secondFrame;
-                            try {
-                                secondFrame = extractJpegFrame(image);
-                            } catch (RuntimeException error) {
-                                Log.e(TAG, "Unable to extract second HOLGA frame", error);
-                                abortAutoBurst(R.string.capture_failed, request.captureToken);
-                                return;
-                            }
-                            final JpegFrame firstFrame = pendingBurstFirstFrame;
-                            pendingBurstFirstFrame = null;
-                            pendingBurstRequest = null;
-                            autoBurstController.finishBurst(request.burstSessionId);
-
-                            chamberManager.setChamber(request.chamberIndex);
-                            chamberManager.markCurrentSpent();
-                            revolverView.markChamberSpent(request.chamberIndex);
-                            chamberManager.advanceAfterShot(drumLocked);
-                            if (!drumLocked) {
-                                revolverView.advanceOneChamber();
-                            }
-                            releaseCaptureLock(request.captureToken);
-                            updateFirePrompt();
-
-                            if (firstFrame == null) {
-                                finishCaptureWithError(
-                                        R.string.processing_failed, request.captureToken);
-                                return;
-                            }
-                            if (!enqueueJpegJob(() -> processAutoDoubleJpeg(
-                                    firstFrame, secondFrame, request))) {
-                                finishCaptureWithError(
-                                        R.string.processing_failed, request.captureToken);
-                            }
+        boolean started = startImageCapture(capture,
+                new ImageCapture.OnImageCapturedCallback() {
+                    @Override
+                    public void onCaptureSuccess(@NonNull ImageProxy image) {
+                        unlockInFlightCapture();
+                        if (!autoBurstController.isWaitingForSecond(request.burstSessionId)) {
+                            closeImageProxy(image);
+                            return;
                         }
-
-                        @Override
-                        public void onError(@NonNull ImageCaptureException exception) {
-                            if (isDestroyed() || !autoBurstController.isActive(
-                                    request.burstSessionId)) {
-                                return;
-                            }
-                            Log.e(TAG, "HOLGA second frame failed", exception);
+                        JpegFrame secondFrame;
+                        try {
+                            secondFrame = extractJpegFrame(image);
+                        } catch (RuntimeException error) {
+                            Log.e(TAG, "Unable to extract second HOLGA frame", error);
                             abortAutoBurst(R.string.capture_failed, request.captureToken);
+                            return;
                         }
-                    });
-        } catch (RuntimeException error) {
-            Log.e(TAG, "Unable to start HOLGA second frame", error);
+                        final JpegFrame firstFrame = pendingBurstFirstFrame;
+                        pendingBurstFirstFrame = null;
+                        pendingBurstRequest = null;
+                        autoBurstController.finishBurst(request.burstSessionId);
+
+                        chamberManager.setChamber(request.chamberIndex);
+                        chamberManager.markCurrentSpent();
+                        revolverView.markChamberSpent(request.chamberIndex);
+                        chamberManager.advanceAfterShot(drumLocked);
+                        if (!drumLocked) {
+                            revolverView.advanceOneChamber();
+                        }
+                        releaseCaptureLock(request.captureToken);
+                        updateFirePrompt();
+
+                        if (firstFrame == null) {
+                            finishCaptureWithError(
+                                    R.string.processing_failed, request.captureToken);
+                            return;
+                        }
+                        if (!enqueueJpegJob(() -> processAutoDoubleJpeg(
+                                firstFrame, secondFrame, request))) {
+                            finishCaptureWithError(
+                                    R.string.processing_failed, request.captureToken);
+                        }
+                    }
+
+                    @Override
+                    public void onError(@NonNull ImageCaptureException exception) {
+                        unlockInFlightCapture();
+                        if (isDestroyed() || !autoBurstController.isActive(
+                                request.burstSessionId)) {
+                            return;
+                        }
+                        Log.e(TAG, "HOLGA second frame failed", exception);
+                        abortAutoBurst(R.string.capture_failed, request.captureToken);
+                    }
+                });
+        if (!started) {
             abortAutoBurst(R.string.capture_failed, request.captureToken);
         }
     }
@@ -1885,6 +1904,33 @@ public class MainActivity extends AppCompatActivity {
         isCapturing = false;
         updateModeUi();
         updateShutterEnabled();
+    }
+
+    /**
+     * Serializes CameraX takePicture calls; the flag is released immediately at the top of both
+     * onCaptureSuccess and onError, before any JPEG decode or FilmProcessor work is dispatched.
+     */
+    private boolean startImageCapture(ImageCapture capture,
+                                      ImageCapture.OnImageCapturedCallback callback) {
+        if (inFlightCapture) {
+            return false;
+        }
+        inFlightCapture = true;
+        try {
+            capture.takePicture(ContextCompat.getMainExecutor(this), callback);
+            return true;
+        } catch (RuntimeException error) {
+            inFlightCapture = false;
+            Log.e(TAG, "Unable to start ImageCapture", error);
+            return false;
+        }
+    }
+
+    private void unlockInFlightCapture() {
+        inFlightCapture = false;
+        if (!isDestroyed()) {
+            updateShutterEnabled();
+        }
     }
 
     private static JpegFrame extractJpegFrame(ImageProxy image) {
@@ -1913,6 +1959,10 @@ public class MainActivity extends AppCompatActivity {
             return false;
         }
         pendingCaptureJobs.incrementAndGet();
+        if (pendingCaptureJobs.get() >= MAX_PENDING_CAPTURE_JOBS && !isDestroyed()) {
+            // Immediately pause the shutter at capacity; the worker completion re-enables it.
+            updateShutterEnabled();
+        }
         try {
             processingExecutor.execute(() -> {
                 try {
@@ -2042,7 +2092,6 @@ public class MainActivity extends AppCompatActivity {
         statePrefs.edit().putInt(KEY_FRAME_COUNTER, frameCounter).apply();
         updateFrameHud();
         markFirstShotSaved();
-        showStyleBadge(capturedStyle);
     }
 
     private void applyRollFrameSavedState(int updatedCount) {
@@ -2103,7 +2152,9 @@ public class MainActivity extends AppCompatActivity {
         final int token = ++badgeToken;
         if (pendingBadgeHide != null) {
             mainHandler.removeCallbacks(pendingBadgeHide);
+            pendingBadgeHide = null;
         }
+        // Cancel any running fade/scale and clear queued hides before starting a fresh notice.
         styleBadge.animate().cancel();
         styleBadge.setText(StyleResources.label(this, style));
         styleBadge.setVisibility(View.VISIBLE);

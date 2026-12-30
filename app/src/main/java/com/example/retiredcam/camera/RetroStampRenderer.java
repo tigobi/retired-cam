@@ -17,7 +17,7 @@ import java.util.Locale;
  * amber LED data back and CCD 2005 renders a 5x7 dot-matrix digicam date + time stamp.
  */
 public final class RetroStampRenderer {
-    private static final float MARGIN_RIGHT_RATIO = 0.055f;
+    private static final float MARGIN_HORIZONTAL_RATIO = 0.055f;
     private static final float MARGIN_BOTTOM_RATIO = 0.045f;
 
     private static final float QUARTZ_GLYPH_HEIGHT_RATIO = 0.036f;
@@ -127,25 +127,85 @@ public final class RetroStampRenderer {
         if (width <= 0 || height <= 0) {
             return;
         }
-        float shortSide = Math.min(width, height);
-        float marginRight = shortSide * MARGIN_RIGHT_RATIO;
-        float marginBottom = shortSide * MARGIN_BOTTOM_RATIO;
         Canvas canvas = new Canvas(output);
         if (stampStyle == FilmStyle.DateStampStyle.QUARTZ) {
-            drawQuartz(canvas, width, height, shortSide, marginRight, marginBottom, timestampMillis);
+            String text = formatQuartzDate(timestampMillis);
+            StampMetrics metrics = measureQuartz(width, height, text);
+            if (metrics.getGlyphHeight() > 0f) {
+                drawQuartz(canvas, text, metrics);
+            }
         } else if (stampStyle == FilmStyle.DateStampStyle.DIGITAL) {
-            drawDigicam(canvas, width, height, shortSide, marginRight, marginBottom, timestampMillis);
+            String text = formatDigicamStamp(timestampMillis);
+            StampMetrics metrics = measureDigicam(width, height, text);
+            if (metrics.getGlyphHeight() > 0f) {
+                drawDigicam(canvas, text, metrics);
+            }
         }
     }
 
-    private static void drawQuartz(Canvas canvas, int width, int height, float shortSide,
-                                   float marginRight, float marginBottom, long timestampMillis) {
-        String text = formatQuartzDate(timestampMillis);
-        float glyphHeight = shortSide * QUARTZ_GLYPH_HEIGHT_RATIO;
+    /**
+     * Measures the final stamp box after fitting the nominal glyph height to the frame width.
+     * Kept pure-Java so unit tests can verify the box never overflows the horizontal margins.
+     */
+    public static StampMetrics measureStamp(FilmStyle.DateStampStyle stampStyle,
+                                            int width, int height, long timestampMillis) {
+        if (stampStyle == null || stampStyle == FilmStyle.DateStampStyle.NONE
+                || width <= 0 || height <= 0) {
+            return new StampMetrics(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+        }
+        if (stampStyle == FilmStyle.DateStampStyle.QUARTZ) {
+            return measureQuartz(width, height, formatQuartzDate(timestampMillis));
+        }
+        return measureDigicam(width, height, formatDigicamStamp(timestampMillis));
+    }
+
+    static StampMetrics measureQuartz(int width, int height, String text) {
+        float shortSide = Math.min(width, height);
+        float marginHorizontal = shortSide * MARGIN_HORIZONTAL_RATIO;
+        float marginBottom = shortSide * MARGIN_BOTTOM_RATIO;
+        float nominalGlyphHeight = shortSide * QUARTZ_GLYPH_HEIGHT_RATIO;
+        float totalWidth = measureQuartzWidth(text, nominalGlyphHeight);
+        float glyphHeight = fitGlyphHeight(nominalGlyphHeight, totalWidth,
+                width, marginHorizontal);
+        totalWidth = measureQuartzWidth(text, glyphHeight);
+        return buildMetrics(glyphHeight, totalWidth, width, height,
+                marginHorizontal, marginBottom);
+    }
+
+    static StampMetrics measureDigicam(int width, int height, String text) {
+        float shortSide = Math.min(width, height);
+        float marginHorizontal = shortSide * MARGIN_HORIZONTAL_RATIO;
+        float marginBottom = shortSide * MARGIN_BOTTOM_RATIO;
+        float nominalGlyphHeight = shortSide * DIGITAL_GLYPH_HEIGHT_RATIO;
+        float totalWidth = measureDigicamWidth(text, nominalGlyphHeight);
+        float glyphHeight = fitGlyphHeight(nominalGlyphHeight, totalWidth,
+                width, marginHorizontal);
+        totalWidth = measureDigicamWidth(text, glyphHeight);
+        return buildMetrics(glyphHeight, totalWidth, width, height,
+                marginHorizontal, marginBottom);
+    }
+
+    private static float fitGlyphHeight(float nominalGlyphHeight, float nominalWidth,
+                                        int bitmapWidth, float marginHorizontal) {
+        float maxAllowedW = bitmapWidth - 2f * marginHorizontal;
+        if (nominalWidth > maxAllowedW && nominalWidth > 0f && maxAllowedW > 0f) {
+            return nominalGlyphHeight * (maxAllowedW / nominalWidth);
+        }
+        return nominalGlyphHeight;
+    }
+
+    private static StampMetrics buildMetrics(float glyphHeight, float totalWidth,
+                                             int width, int height,
+                                             float marginHorizontal, float marginBottom) {
+        float left = width - marginHorizontal - totalWidth;
+        float top = height - marginBottom - glyphHeight;
+        return new StampMetrics(glyphHeight, totalWidth, marginHorizontal, marginBottom,
+                left, top, left + totalWidth, top + glyphHeight);
+    }
+
+    static float measureQuartzWidth(String text, float glyphHeight) {
         float digitWidth = glyphHeight * 0.58f;
         float charGap = glyphHeight * 0.22f;
-        float baseWidth = glyphHeight * 0.095f;
-
         float totalWidth = 0f;
         for (int i = 0; i < text.length(); i++) {
             totalWidth += quartzAdvance(text.charAt(i), glyphHeight, digitWidth);
@@ -153,15 +213,34 @@ public final class RetroStampRenderer {
                 totalWidth += charGap;
             }
         }
-        float left = width - marginRight - totalWidth;
-        float top = height - marginBottom - glyphHeight;
+        return totalWidth;
+    }
+
+    static float measureDigicamWidth(String text, float glyphHeight) {
+        float dotPitch = glyphHeight / 7f;
+        float charGap = dotPitch;
+        float totalWidth = 0f;
+        for (int i = 0; i < text.length(); i++) {
+            totalWidth += digicamColumns(text.charAt(i)) * dotPitch;
+            if (i < text.length() - 1) {
+                totalWidth += charGap;
+            }
+        }
+        return totalWidth;
+    }
+
+    private static void drawQuartz(Canvas canvas, String text, StampMetrics metrics) {
+        float glyphHeight = metrics.getGlyphHeight();
+        float digitWidth = glyphHeight * 0.58f;
+        float charGap = glyphHeight * 0.22f;
+        float baseWidth = glyphHeight * 0.095f;
 
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         paint.setStrokeJoin(Paint.Join.ROUND);
         Path apostrophe = new Path();
 
         canvas.save();
-        canvas.translate(left, top);
+        canvas.translate(metrics.getLeft(), metrics.getTop());
         canvas.skew(QUARTZ_SKEW_X, 0f);
 
         drawQuartzLayer(canvas, paint, apostrophe, text, glyphHeight, digitWidth, charGap,
@@ -262,22 +341,12 @@ public final class RetroStampRenderer {
         }
     }
 
-    private static void drawDigicam(Canvas canvas, int width, int height, float shortSide,
-                                    float marginRight, float marginBottom, long timestampMillis) {
-        String text = formatDigicamStamp(timestampMillis);
-        float glyphHeight = shortSide * DIGITAL_GLYPH_HEIGHT_RATIO;
+    private static void drawDigicam(Canvas canvas, String text, StampMetrics metrics) {
+        float glyphHeight = metrics.getGlyphHeight();
         float dotPitch = glyphHeight / 7f;
         float charGap = dotPitch;
-
-        float totalWidth = 0f;
-        for (int i = 0; i < text.length(); i++) {
-            totalWidth += digicamColumns(text.charAt(i)) * dotPitch;
-            if (i < text.length() - 1) {
-                totalWidth += charGap;
-            }
-        }
-        float left = width - marginRight - totalWidth;
-        float top = height - marginBottom - glyphHeight;
+        float left = metrics.getLeft();
+        float top = metrics.getTop();
 
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         paint.setStyle(Paint.Style.FILL);
@@ -330,6 +399,64 @@ public final class RetroStampRenderer {
             if (i < text.length() - 1) {
                 cursor += charGap;
             }
+        }
+    }
+
+    /**
+     * Pure-Java measured stamp box in bitmap pixel coordinates.
+     */
+    public static final class StampMetrics {
+        private final float glyphHeight;
+        private final float totalWidth;
+        private final float marginHorizontal;
+        private final float marginBottom;
+        private final float left;
+        private final float top;
+        private final float right;
+        private final float bottom;
+
+        StampMetrics(float glyphHeight, float totalWidth, float marginHorizontal,
+                     float marginBottom, float left, float top, float right, float bottom) {
+            this.glyphHeight = glyphHeight;
+            this.totalWidth = totalWidth;
+            this.marginHorizontal = marginHorizontal;
+            this.marginBottom = marginBottom;
+            this.left = left;
+            this.top = top;
+            this.right = right;
+            this.bottom = bottom;
+        }
+
+        public float getGlyphHeight() {
+            return glyphHeight;
+        }
+
+        public float getTotalWidth() {
+            return totalWidth;
+        }
+
+        public float getMarginHorizontal() {
+            return marginHorizontal;
+        }
+
+        public float getMarginBottom() {
+            return marginBottom;
+        }
+
+        public float getLeft() {
+            return left;
+        }
+
+        public float getTop() {
+            return top;
+        }
+
+        public float getRight() {
+            return right;
+        }
+
+        public float getBottom() {
+            return bottom;
         }
     }
 

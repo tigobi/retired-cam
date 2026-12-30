@@ -6,7 +6,6 @@
     <string name="flash_auto">FLASH AUTO</string>
     <string name="lens_rear">REAR LENS</string>
     <string name="lens_front">FRONT LENS</string>
-    <string name="reload_label">RELOAD</string>
 
     <string name="cd_flash">Cycle flash mode</string>
     <string name="cd_lens">Switch camera lens</string>
