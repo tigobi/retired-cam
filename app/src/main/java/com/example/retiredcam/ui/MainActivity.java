@@ -1,6 +1,7 @@
 package com.example.retiredcam.ui;
 
 import android.Manifest;
+import android.animation.AnimatorListenerAdapter;
 import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.app.Dialog;
@@ -56,6 +57,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.camera.core.Camera;
 import androidx.camera.core.CameraControl;
 import androidx.camera.core.CameraSelector;
+import androidx.camera.core.CameraState;
 import androidx.camera.core.ExposureState;
 import androidx.camera.core.FocusMeteringAction;
 import androidx.camera.core.FocusMeteringResult;
@@ -94,6 +96,7 @@ import com.example.retiredcam.logic.FilmStyle;
 import com.example.retiredcam.logic.FlashController;
 import com.example.retiredcam.logic.FocalLengthMapper;
 import com.example.retiredcam.logic.ResolutionPreset;
+import com.example.retiredcam.logic.ZoomRestoreState;
 import com.google.common.util.concurrent.ListenableFuture;
 
 import java.io.IOException;
@@ -122,6 +125,9 @@ public class MainActivity extends AppCompatActivity {
     private static final long SCREEN_FLASH_MIN_TIMEOUT_MS = 800L;
     private static final long SCREEN_FLASH_MAX_TIMEOUT_MS = 3000L;
     private static final long ORIENTATION_ANIMATION_MS = 180L;
+    private static final long ZOOM_ANIMATION_DURATION_MS = 160L;
+    private static final float FALLBACK_MIN_ZOOM_RATIO = 1f;
+    private static final float FALLBACK_MAX_ZOOM_RATIO = 100f;
     private static final int MAX_PENDING_CAPTURE_JOBS = 24;
     private static final String STATE_PREFS = ResolutionPreset.PREFS_NAME;
     private static final String KEY_FRAME_COUNTER = "frame_counter";
@@ -130,6 +136,9 @@ public class MainActivity extends AppCompatActivity {
     private static final String KEY_HAS_FIRED_SHOT = "has_fired_shot";
     private static final String KEY_HAS_SEEN_GUIDE = "has_seen_guide";
     private static final String KEY_GUIDE_REOPEN_PENDING = "guide_reopen_pending";
+    private static final String KEY_ASPECT_RATIO = "aspect_ratio";
+    private static final String KEY_ZOOM_TARGET_FOCAL_MM = "zoom_target_focal_mm";
+    private static final String STATE_ZOOM_TARGET_FOCAL_MM = "state_zoom_target_focal_mm";
     private static final float HERO_VISIBLE_FRACTION = 0.55f;
     private static final float HERO_BOTTOM_INSET_CLEARANCE_DP = 14f;
 
@@ -151,6 +160,7 @@ public class MainActivity extends AppCompatActivity {
     private View thumbnailContainer;
     private ImageView thumbnailButton;
     private TextView hudResolution;
+    private TextView hudAspectRatio;
     private TextView hudFrameCounter;
     private TextView hudExposure;
     private TextView hudZoom;
@@ -217,6 +227,7 @@ public class MainActivity extends AppCompatActivity {
     private CameraControl cameraControl;
     private LiveData<ZoomState> zoomStateLiveData;
     private ZoomState zoomState;
+    private LiveData<CameraState> cameraStateLiveData;
     private boolean cameraBound;
     private boolean cameraBindingInProgress;
     private int lensFacing = CameraSelector.LENS_FACING_BACK;
@@ -225,11 +236,13 @@ public class MainActivity extends AppCompatActivity {
     private Range<Integer> exposureRange;
     private float exposureStep;
     private int exposureIndex;
-    private int zoomRequestGeneration;
     private float nativeEquivalentFocalMm = FocalLengthMapper.FALLBACK_NATIVE_EQUIVALENT_MM;
     private int currentFocalLengthMm = Math.round(FocalLengthMapper.FALLBACK_NATIVE_EQUIVALENT_MM);
-    private boolean manualFocalOverride;
+    private int currentTargetFocalMm = Math.round(FocalLengthMapper.FALLBACK_NATIVE_EQUIVALENT_MM);
+    private int rearTargetFocalMm = Math.round(FocalLengthMapper.FALLBACK_NATIVE_EQUIVALENT_MM);
     private float currentZoomRatio = 1.0f;
+    private ValueAnimator zoomAnimator;
+    private int zoomAnimationGeneration;
     private boolean isCapturing;
     private boolean inFlightCapture;
     private int captureGeneration;
@@ -245,6 +258,7 @@ public class MainActivity extends AppCompatActivity {
     private Runnable pendingBadgeHide;
 
     private ResolutionPreset resolutionPreset = ResolutionPreset.P480;
+    private CameraAspectRatio aspectRatio = CameraAspectRatio.RATIO_4_3;
     private Dialog guideDialog;
     private boolean deferCameraUntilGuideDismissed;
     private boolean switchingGuideLanguage;
@@ -274,7 +288,20 @@ public class MainActivity extends AppCompatActivity {
         rollCount = rollStore.count();
         resolutionPreset = ResolutionPreset.fromStoredName(
                 statePrefs.getString(ResolutionPreset.PREF_KEY, null));
+        aspectRatio = CameraAspectRatio.fromStoredName(
+                statePrefs.getString(KEY_ASPECT_RATIO, null));
+        int savedRearTarget = statePrefs.getInt(KEY_ZOOM_TARGET_FOCAL_MM,
+                Math.round(FocalLengthMapper.FALLBACK_NATIVE_EQUIVALENT_MM));
+        if (savedInstanceState != null
+                && savedInstanceState.containsKey(STATE_ZOOM_TARGET_FOCAL_MM)) {
+            savedRearTarget = savedInstanceState.getInt(
+                    STATE_ZOOM_TARGET_FOCAL_MM, savedRearTarget);
+        }
+        rearTargetFocalMm = ZoomRestoreState.sanitizeRearTarget(
+                savedRearTarget, FocalLengthMapper.FALLBACK_NATIVE_EQUIVALENT_MM);
+        currentTargetFocalMm = rearTargetFocalMm;
         updateResolutionUi();
+        updateAspectRatioUi();
         updateFrameHud();
         updateExposureUi();
         updateZoomUi();
@@ -363,6 +390,9 @@ public class MainActivity extends AppCompatActivity {
         if (orientationListener != null) {
             orientationListener.enable();
         }
+        if (activeCamera != null && cameraControl != null) {
+            applyCurrentZoomImmediate();
+        }
         updateShutterEnabled();
         updateFrontFlashAimingState();
     }
@@ -370,12 +400,19 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        cancelZoomAnimation();
         if (orientationListener != null) {
             orientationListener.disable();
         }
         hideEvStepper();
         cancelPendingAutoBurst();
         releaseScreenFlashForBackground();
+    }
+
+    @Override
+    protected void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt(STATE_ZOOM_TARGET_FOCAL_MM, rearTargetFocalMm);
     }
 
     @Override
@@ -411,6 +448,7 @@ public class MainActivity extends AppCompatActivity {
         helpButton = findViewById(R.id.helpButton);
         thumbnailButton = findViewById(R.id.thumbnailButton);
         hudResolution = findViewById(R.id.hudResolution);
+        hudAspectRatio = findViewById(R.id.hudAspectRatio);
         previewVignette = findViewById(R.id.previewVignette);
         aspectMaskView = findViewById(R.id.aspectMaskView);
         drumModeToggle = findViewById(R.id.drumModeToggle);
@@ -454,6 +492,7 @@ public class MainActivity extends AppCompatActivity {
         lensButton.setOnClickListener(v -> toggleLens());
         helpButton.setOnClickListener(v -> showGuideDialog(false));
         hudResolution.setOnClickListener(v -> cycleResolutionPreset());
+        hudAspectRatio.setOnClickListener(v -> cycleAspectRatio());
         thumbnailButton.setOnClickListener(v -> openGallery());
         orientationListener = new OrientationEventListener(this) {
             @Override
@@ -492,7 +531,6 @@ public class MainActivity extends AppCompatActivity {
                 chamberManager.setChamber(chamberIndex);
                 updateLivePreview();
                 updateFirePrompt();
-                applyFocalForCurrentMode();
             }
 
             @Override
@@ -606,6 +644,30 @@ public class MainActivity extends AppCompatActivity {
         hudResolution.setText(resolutionPreset.getLabel());
     }
 
+    private void updateAspectRatioUi() {
+        if (hudAspectRatio == null) {
+            return;
+        }
+        hudAspectRatio.setText(aspectRatio.getLabel());
+    }
+
+    private void cycleAspectRatio() {
+        if (isCapturing || cameraBindingInProgress || rollExportInProgress) {
+            return;
+        }
+        cancelPendingAutoBurst();
+        aspectRatio = aspectRatio.next();
+        statePrefs.edit().putString(KEY_ASPECT_RATIO, aspectRatio.name()).apply();
+        updateAspectRatioUi();
+        if (aspectMaskView != null) {
+            aspectMaskView.setAspectRatio(aspectRatio);
+        }
+        if (soundHelper != null) {
+            soundHelper.playTick();
+        }
+        hudAspectRatio.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+    }
+
     private void cycleResolutionPreset() {
         if (isCapturing || cameraBindingInProgress || rollExportInProgress) {
             return;
@@ -709,9 +771,8 @@ public class MainActivity extends AppCompatActivity {
         previewVignette.setVisibility(View.VISIBLE);
         previewVignette.setAlpha(vignetteAlphaFor(style));
         if (aspectMaskView != null) {
-            aspectMaskView.setAspectRatio(style.getAspectRatio());
+            aspectMaskView.setAspectRatio(aspectRatio);
         }
-        // The double-exposure ghost is driven only by the in-memory pending exposure bitmap.
     }
 
     private ColorFilter previewFilterFor(FilmStyle style) {
@@ -982,7 +1043,7 @@ public class MainActivity extends AppCompatActivity {
             updateLensUi();
             updateExposureUi();
             updateZoomUi();
-            applyFocalForCurrentMode();
+            applyCurrentZoomImmediate();
         } else {
             clearCameraReferences();
             updateFlashUi();
@@ -996,9 +1057,14 @@ public class MainActivity extends AppCompatActivity {
 
     private void clearCameraReferences() {
         hideEvStepper();
+        cancelZoomAnimation();
         if (zoomStateLiveData != null) {
             zoomStateLiveData.removeObservers(this);
             zoomStateLiveData = null;
+        }
+        if (cameraStateLiveData != null) {
+            cameraStateLiveData.removeObservers(this);
+            cameraStateLiveData = null;
         }
         zoomState = null;
         activeCamera = null;
@@ -1011,10 +1077,8 @@ public class MainActivity extends AppCompatActivity {
         exposureRange = null;
         exposureStep = 0f;
         exposureIndex = 0;
-        zoomRequestGeneration++;
         nativeEquivalentFocalMm = FocalLengthMapper.FALLBACK_NATIVE_EQUIVALENT_MM;
         currentFocalLengthMm = Math.round(FocalLengthMapper.FALLBACK_NATIVE_EQUIVALENT_MM);
-        manualFocalOverride = false;
         currentZoomRatio = 1.0f;
     }
 
@@ -1057,8 +1121,12 @@ public class MainActivity extends AppCompatActivity {
             applyFlashSettingsToCapture(capture);
             configureExposure(camera);
             nativeEquivalentFocalMm = readNativeEquivalentFocalLength(camera);
-            observeZoom(camera);
+            currentTargetFocalMm = ZoomRestoreState.targetForBoundLens(
+                    facing == CameraSelector.LENS_FACING_BACK, rearTargetFocalMm,
+                    nativeEquivalentFocalMm);
             cameraBound = true;
+            observeZoom(camera);
+            observeCameraState(camera);
             return true;
         } catch (RuntimeException error) {
             Log.w(TAG, "Unable to bind camera lens " + facing, error);
@@ -1111,6 +1179,7 @@ public class MainActivity extends AppCompatActivity {
     private void observeZoom(Camera camera) {
         if (zoomStateLiveData != null) {
             zoomStateLiveData.removeObservers(this);
+            zoomStateLiveData = null;
         }
         zoomStateLiveData = camera.getCameraInfo().getZoomState();
         zoomState = zoomStateLiveData.getValue();
@@ -1121,8 +1190,30 @@ public class MainActivity extends AppCompatActivity {
             zoomState = state;
             if (state != null) {
                 currentZoomRatio = state.getZoomRatio();
+                currentFocalLengthMm = FocalLengthMapper.effectiveFocalLengthMm(
+                        nativeEquivalentFocalMm, currentZoomRatio);
             }
             updateZoomUi();
+        });
+    }
+
+    private void observeCameraState(Camera camera) {
+        if (cameraStateLiveData != null) {
+            cameraStateLiveData.removeObservers(this);
+            cameraStateLiveData = null;
+        }
+        cameraStateLiveData = camera.getCameraInfo().getCameraState();
+        cameraStateLiveData.observe(this, state -> {
+            if (state == null) {
+                return;
+            }
+            boolean open = state.getType() == CameraState.Type.OPEN;
+            boolean hasError = state.getError() != null;
+            if (ZoomRestoreState.shouldReapplyOnCameraState(open, hasError)) {
+                // Camera2 may reset lens zoom while the session reopens after Gallery; lock it
+                // back to the HUD target every time a healthy OPEN state arrives.
+                applyCurrentZoomImmediate();
+            }
         });
     }
 
@@ -1213,142 +1304,147 @@ public class MainActivity extends AppCompatActivity {
         return state != null && state.getMaxZoomRatio() > state.getMinZoomRatio() + 0.05f;
     }
 
-    private boolean isStaleZoomRequest(CameraControl control, int requestId) {
-        return isDestroyed() || cameraControl != control || requestId != zoomRequestGeneration;
-    }
-
-    private void applyFocalForCurrentMode() {
-        manualFocalOverride = false;
-        applyFocalLength(chamberManager.getCurrentStyle().getNativeFocalLengthMm(), false);
-    }
-
-    private void applyFocalLength(int targetFocalMm, boolean manualOverride) {
+    /**
+     * Re-applies the active manual focal target directly without animation. Called after binding,
+     * on resume, and whenever CameraX reports the camera session reopened.
+     */
+    private void applyCurrentZoomImmediate() {
+        cancelZoomAnimation();
         final CameraControl control = cameraControl;
         final ZoomState state = currentZoomState();
-        if (control == null) {
-            manualFocalOverride = false;
-            currentZoomRatio = state == null ? 1.0f : state.getZoomRatio();
+        if (control == null || !cameraBound) {
+            currentZoomRatio = state == null ? currentZoomRatio : state.getZoomRatio();
             currentFocalLengthMm = FocalLengthMapper.effectiveFocalLengthMm(
                     nativeEquivalentFocalMm, currentZoomRatio);
             updateZoomUi();
             return;
         }
-        float minZoom;
-        float maxZoom;
-        if (isZoomSupported(state)) {
-            minZoom = state.getMinZoomRatio();
-            maxZoom = state.getMaxZoomRatio();
-        } else if (state == null) {
-            // CameraX may not have emitted its first ZoomState immediately after bind. Apply the
-            // selected chamber's native focal length optimistically with safe default bounds so
-            // launching on GR IIIx 40MM shows 40MM right away instead of the 25MM lens baseline.
-            minZoom = 0.5f;
-            maxZoom = 100f;
-        } else {
-            // Fixed-lens camera: zoom is unavailable, report the actual ratio.
-            manualFocalOverride = false;
+        if (state != null && !isZoomSupported(state)) {
+            // Fixed-lens camera: reset the active target cleanly to its native focal length.
+            currentTargetFocalMm = ZoomRestoreState.fallbackNativeTarget(nativeEquivalentFocalMm);
             currentZoomRatio = state.getZoomRatio();
             currentFocalLengthMm = FocalLengthMapper.effectiveFocalLengthMm(
                     nativeEquivalentFocalMm, currentZoomRatio);
             updateZoomUi();
             return;
         }
-        float targetRatio = FocalLengthMapper.zoomRatioForFocalLength(
-                targetFocalMm, nativeEquivalentFocalMm, minZoom, maxZoom);
-        int targetFocal = FocalLengthMapper.effectiveFocalLengthMm(
-                nativeEquivalentFocalMm, targetRatio);
-        float previousRatio = state == null ? currentZoomRatio : state.getZoomRatio();
-        int previousFocal = currentFocalLengthMm;
-        boolean previousManual = manualFocalOverride;
-
+        float minZoom = isZoomSupported(state)
+                ? state.getMinZoomRatio() : FALLBACK_MIN_ZOOM_RATIO;
+        float maxZoom = isZoomSupported(state)
+                ? state.getMaxZoomRatio() : FALLBACK_MAX_ZOOM_RATIO;
+        float targetRatio = ZoomRestoreState.restoreRatio(
+                currentTargetFocalMm, nativeEquivalentFocalMm, minZoom, maxZoom);
         currentZoomRatio = targetRatio;
-        currentFocalLengthMm = targetFocal;
-        manualFocalOverride = manualOverride;
-        if (Math.abs(targetRatio - previousRatio) < 0.001f) {
-            currentZoomRatio = previousRatio;
-            updateZoomUi();
-            return;
-        }
-        final int requestId = ++zoomRequestGeneration;
+        currentFocalLengthMm = FocalLengthMapper.effectiveFocalLengthMm(
+                nativeEquivalentFocalMm, targetRatio);
+        updateZoomUi();
         try {
             ListenableFuture<Void> zoomFuture = control.setZoomRatio(targetRatio);
-            updateZoomUi();
             zoomFuture.addListener(() -> {
                 try {
                     zoomFuture.get();
-                    if (isStaleZoomRequest(control, requestId)) {
-                        return;
-                    }
-                    currentZoomRatio = targetRatio;
-                    currentFocalLengthMm = targetFocal;
-                    manualFocalOverride = manualOverride;
-                    updateZoomUi();
-                    if (soundHelper != null) {
-                        soundHelper.playLensWhir();
-                    }
                 } catch (InterruptedException error) {
                     Thread.currentThread().interrupt();
-                    onZoomRequestFailed(control, requestId, targetRatio, previousRatio,
-                            previousFocal, previousManual, error);
                 } catch (ExecutionException | CancellationException error) {
-                    onZoomRequestFailed(control, requestId, targetRatio, previousRatio,
-                            previousFocal, previousManual, error);
+                    Log.w(TAG, "Unable to apply restored zoom ratio", error);
                 }
             }, ContextCompat.getMainExecutor(this));
         } catch (RuntimeException error) {
-            onZoomRequestFailed(control, requestId, targetRatio, previousRatio,
-                    previousFocal, previousManual, error);
+            Log.w(TAG, "Unable to apply zoom ratio immediately", error);
         }
     }
 
-    private void onZoomRequestFailed(
-            CameraControl control, int requestId, float requestedRatio, float previousRatio,
-            int previousFocal, boolean previousManual, Exception error) {
-        if (isStaleZoomRequest(control, requestId)) {
+    private void animateZoomToFocal(int targetFocalMm) {
+        final CameraControl control = cameraControl;
+        final ZoomState state = currentZoomState();
+        if (control == null || !cameraBound || !isZoomSupported(state)) {
+            updateZoomUi();
             return;
         }
-        ZoomState state = currentZoomState();
-        float reportedRatio = state == null ? previousRatio : state.getZoomRatio();
-        // CameraX updates ZoomState optimistically, so a failed future can leave it at the
-        // requested target. In that case restore the actual ratio held before the request.
-        boolean rollback = Math.abs(reportedRatio - requestedRatio) < 0.001f;
-        currentZoomRatio = rollback ? previousRatio : reportedRatio;
-        currentFocalLengthMm = rollback ? previousFocal
-                : FocalLengthMapper.effectiveFocalLengthMm(nativeEquivalentFocalMm, currentZoomRatio);
-        manualFocalOverride = previousManual;
+        cancelZoomAnimation();
+        float minZoom = state.getMinZoomRatio();
+        float maxZoom = state.getMaxZoomRatio();
+        float targetRatio = FocalLengthMapper.zoomRatioForFocalLength(
+                targetFocalMm, nativeEquivalentFocalMm, minZoom, maxZoom);
+        float startRatio = currentZoomRatio;
+        currentTargetFocalMm = targetFocalMm;
+        if (lensFacing == CameraSelector.LENS_FACING_BACK && statePrefs != null) {
+            rearTargetFocalMm = targetFocalMm;
+            statePrefs.edit().putInt(KEY_ZOOM_TARGET_FOCAL_MM, rearTargetFocalMm).apply();
+        }
+        currentFocalLengthMm = FocalLengthMapper.effectiveFocalLengthMm(
+                nativeEquivalentFocalMm, targetRatio);
         updateZoomUi();
-        Log.w(TAG, "Unable to set zoom ratio", error);
-        Toast.makeText(this, R.string.zoom_unavailable, Toast.LENGTH_SHORT).show();
+
+        final int generation = ++zoomAnimationGeneration;
+        final ValueAnimator animator = ValueAnimator.ofFloat(startRatio, targetRatio);
+        animator.setDuration(ZOOM_ANIMATION_DURATION_MS);
+        animator.setInterpolator(new DecelerateInterpolator());
+        animator.addUpdateListener(animation -> {
+            if (generation != zoomAnimationGeneration || cameraControl != control) {
+                return;
+            }
+            float ratio = (float) animation.getAnimatedValue();
+            currentZoomRatio = ratio;
+            currentFocalLengthMm = FocalLengthMapper.effectiveFocalLengthMm(
+                    nativeEquivalentFocalMm, ratio);
+            try {
+                control.setZoomRatio(ratio);
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Unable to set animated zoom ratio", error);
+            }
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                if (generation != zoomAnimationGeneration || cameraControl != control) {
+                    return;
+                }
+                zoomAnimator = null;
+                currentZoomRatio = targetRatio;
+                currentFocalLengthMm = FocalLengthMapper.effectiveFocalLengthMm(
+                        nativeEquivalentFocalMm, targetRatio);
+                updateZoomUi();
+                try {
+                    control.setZoomRatio(targetRatio);
+                } catch (RuntimeException error) {
+                    Log.w(TAG, "Unable to finalize animated zoom ratio", error);
+                }
+            }
+        });
+        zoomAnimator = animator;
+        animator.start();
+    }
+
+    private void cancelZoomAnimation() {
+        zoomAnimationGeneration++;
+        if (zoomAnimator != null) {
+            zoomAnimator.cancel();
+            zoomAnimator = null;
+        }
     }
 
     private void cycleZoom() {
-        final CameraControl control = cameraControl;
         final ZoomState state = currentZoomState();
-        if (control == null || !isZoomSupported(state)) {
+        if (cameraControl == null || !cameraBound || !isZoomSupported(state)) {
             Toast.makeText(this, R.string.zoom_unavailable, Toast.LENGTH_SHORT).show();
+            updateZoomUi();
             return;
         }
-        int baseFocalMm = chamberManager.getCurrentStyle().getNativeFocalLengthMm();
         int[] options = FocalLengthMapper.buildManualFocalCycle(
-                baseFocalMm, nativeEquivalentFocalMm,
-                state.getMinZoomRatio(), state.getMaxZoomRatio());
+                nativeEquivalentFocalMm, state.getMinZoomRatio(), state.getMaxZoomRatio());
         if (options.length == 0) {
             Toast.makeText(this, R.string.zoom_unavailable, Toast.LENGTH_SHORT).show();
             return;
         }
-        int nextFocal = options[0];
-        for (int i = 0; i < options.length; i++) {
-            if (options[i] == currentFocalLengthMm) {
-                nextFocal = options[(i + 1) % options.length];
-                break;
-            }
+        int nextFocal = ZoomRestoreState.nextManualFocal(currentTargetFocalMm, options);
+        if (nextFocal > 0) {
+            animateZoomToFocal(nextFocal);
         }
-        boolean manual = nextFocal != baseFocalMm;
-        applyFocalLength(nextFocal, manual);
     }
 
-    private String formatFocalHud(int focalMm, boolean overridden) {
-        return focalMm + "MM" + (overridden ? "*" : "");
+    private String formatFocalHud(int focalMm) {
+        return focalMm + "MM";
     }
 
     private void updateFrameHud() {
@@ -1387,16 +1483,11 @@ public class MainActivity extends AppCompatActivity {
     private void updateZoomUi() {
         boolean available = cameraBound && cameraControl != null
                 && isZoomSupported(currentZoomState());
-        if (!available) {
-            hudZoom.setText(formatFocalHud(
-                    Math.round(FocalLengthMapper.FALLBACK_NATIVE_EQUIVALENT_MM), false));
-            hudZoom.setAlpha(0.35f);
-            return;
-        }
-        int nativeCameraFocal = chamberManager.getCurrentStyle().getNativeFocalLengthMm();
-        boolean overridden = manualFocalOverride && currentFocalLengthMm != nativeCameraFocal;
-        hudZoom.setText(formatFocalHud(currentFocalLengthMm, overridden));
-        hudZoom.setAlpha(1f);
+        int displayFocal = currentTargetFocalMm > 0
+                ? currentTargetFocalMm
+                : Math.round(FocalLengthMapper.FALLBACK_NATIVE_EQUIVALENT_MM);
+        hudZoom.setText(formatFocalHud(displayFocal));
+        hudZoom.setAlpha(available ? 1f : 0.35f);
     }
 
     @SuppressWarnings("deprecation")
@@ -1431,6 +1522,7 @@ public class MainActivity extends AppCompatActivity {
         if (isCapturing || cameraBindingInProgress) {
             return;
         }
+        cancelZoomAnimation();
         lensFacing = lensFacing == CameraSelector.LENS_FACING_BACK
                 ? CameraSelector.LENS_FACING_FRONT
                 : CameraSelector.LENS_FACING_BACK;
@@ -1696,6 +1788,7 @@ public class MainActivity extends AppCompatActivity {
         final boolean intoRoll = rollMode;
         final long captureTimeMillis = System.currentTimeMillis();
         final ResolutionPreset capturePreset = resolutionPreset;
+        final CameraAspectRatio captureAspectRatio = aspectRatio;
         final int capturedFocalLengthMm = currentFocalLengthMm;
         final int captureToken = ++captureGeneration;
         if (intoRoll) {
@@ -1714,7 +1807,8 @@ public class MainActivity extends AppCompatActivity {
             updateFirePrompt();
             final CaptureRequest request = new CaptureRequest(
                     capturedStyle, mirror, intoRoll, captureTimeMillis, capturePreset,
-                    capturedFocalLengthMm, captureToken, selectedChamber, burstSessionId);
+                    captureAspectRatio, capturedFocalLengthMm, captureToken, selectedChamber,
+                    burstSessionId);
             pendingBurstRequest = request;
             boolean started = startImageCapture(capture,
                     new ImageCapture.OnImageCapturedCallback() {
@@ -1779,7 +1873,7 @@ public class MainActivity extends AppCompatActivity {
 
         final CaptureRequest request = new CaptureRequest(
                 capturedStyle, mirror, intoRoll, captureTimeMillis, capturePreset,
-                capturedFocalLengthMm, captureToken, selectedChamber, 0);
+                captureAspectRatio, capturedFocalLengthMm, captureToken, selectedChamber, 0);
         boolean started = startImageCapture(capture,
                 new ImageCapture.OnImageCapturedCallback() {
                     @Override
@@ -2026,7 +2120,8 @@ public class MainActivity extends AppCompatActivity {
         try {
             processed = filmProcessor.processJpeg(
                     frame.bytes, frame.rotationDegrees, request.mirrorHorizontally,
-                    request.style, request.preset, request.captureTimeMillis);
+                    request.style, request.preset, request.aspectRatio,
+                    request.captureTimeMillis);
             deliverProcessed(processed, request.style, request);
         } catch (IOException error) {
             Log.e(TAG, "Unable to save photo", error);
@@ -2046,7 +2141,7 @@ public class MainActivity extends AppCompatActivity {
             processed = filmProcessor.processDoubleExposureJpeg(
                     firstFrame.bytes, firstFrame.rotationDegrees,
                     secondFrame.bytes, secondFrame.rotationDegrees,
-                    request.mirrorHorizontally, request.preset);
+                    request.mirrorHorizontally, request.preset, request.aspectRatio);
             deliverProcessed(processed, FilmStyle.HOLGA_2X, request);
         } catch (IOException error) {
             Log.e(TAG, "Unable to save double exposure", error);
@@ -2424,14 +2519,18 @@ public class MainActivity extends AppCompatActivity {
         if (styleBadge != null) {
             styleBadge.animate().cancel();
         }
+        cancelZoomAnimation();
         if (zoomStateLiveData != null) {
             zoomStateLiveData.removeObservers(this);
             zoomStateLiveData = null;
         }
+        if (cameraStateLiveData != null) {
+            cameraStateLiveData.removeObservers(this);
+            cameraStateLiveData = null;
+        }
         zoomState = null;
         activeCamera = null;
         cameraControl = null;
-        zoomRequestGeneration++;
         if (cameraProvider != null) {
             try {
                 cameraProvider.unbindAll();
@@ -2480,19 +2579,22 @@ public class MainActivity extends AppCompatActivity {
         final boolean intoRoll;
         final long captureTimeMillis;
         final ResolutionPreset preset;
+        final CameraAspectRatio aspectRatio;
         final int focalLengthMm;
         final int captureToken;
         final int chamberIndex;
         final int burstSessionId;
 
         CaptureRequest(FilmStyle style, boolean mirrorHorizontally, boolean intoRoll,
-                       long captureTimeMillis, ResolutionPreset preset, int focalLengthMm,
+                       long captureTimeMillis, ResolutionPreset preset,
+                       CameraAspectRatio aspectRatio, int focalLengthMm,
                        int captureToken, int chamberIndex, int burstSessionId) {
             this.style = style;
             this.mirrorHorizontally = mirrorHorizontally;
             this.intoRoll = intoRoll;
             this.captureTimeMillis = captureTimeMillis;
             this.preset = preset;
+            this.aspectRatio = aspectRatio;
             this.focalLengthMm = focalLengthMm;
             this.captureToken = captureToken;
             this.chamberIndex = chamberIndex;

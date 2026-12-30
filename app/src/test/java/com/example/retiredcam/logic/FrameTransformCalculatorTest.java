@@ -84,14 +84,14 @@ public class FrameTransformCalculatorTest {
     public void outputDimensionsMatchCropAspectRoundedToEvenPixels() {
         FrameTransformCalculator.Transform landscape =
                 FrameTransformCalculator.calculate(4032, 3024, 0,
-                        CameraAspectRatio.RATIO_16_9, ResolutionPreset.P1080, false);
+                        CameraAspectRatio.RATIO_3_2, ResolutionPreset.P1080, false);
         assertEquals(1440, landscape.getOutputWidth());
-        assertEquals(810, landscape.getOutputHeight());
+        assertEquals(960, landscape.getOutputHeight());
 
         FrameTransformCalculator.Transform portrait =
                 FrameTransformCalculator.calculate(4032, 3024, 90,
-                        CameraAspectRatio.RATIO_16_9, ResolutionPreset.P1080, false);
-        assertEquals(810, portrait.getOutputWidth());
+                        CameraAspectRatio.RATIO_3_2, ResolutionPreset.P1080, false);
+        assertEquals(960, portrait.getOutputWidth());
         assertEquals(1440, portrait.getOutputHeight());
 
         FrameTransformCalculator.Transform square =
@@ -99,5 +99,11 @@ public class FrameTransformCalculatorTest {
                         CameraAspectRatio.RATIO_1_1, ResolutionPreset.P720, false);
         assertEquals(960, square.getOutputWidth());
         assertEquals(960, square.getOutputHeight());
+
+        FrameTransformCalculator.Transform fourThree =
+                FrameTransformCalculator.calculate(4032, 3024, 0,
+                        CameraAspectRatio.RATIO_4_3, ResolutionPreset.P480, false);
+        assertEquals(640, fourThree.getOutputWidth());
+        assertEquals(480, fourThree.getOutputHeight());
     }
 }

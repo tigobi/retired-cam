@@ -11,7 +11,7 @@ import android.view.animation.AccelerateDecelerateInterpolator;
 import com.example.retiredcam.logic.CameraAspectRatio;
 
 /**
- * Flat matte framing mask over the 3:4 preview. Side bars preview 3:2/16:9 portrait crops;
+ * Flat matte framing mask over the 3:4 preview. Side bars preview 3:2 portrait crops;
  * top/bottom bars preview 1:1; 4:3 uses the full frame. Transitions run in 110ms without rebinding
  * CameraX.
  */
@@ -73,12 +73,6 @@ public class AspectMaskView extends View {
                 targetTop = 0.125f;
                 targetRight = 1f;
                 targetBottom = 0.875f;
-                break;
-            case RATIO_16_9:
-                targetLeft = 0.125f;
-                targetTop = 0f;
-                targetRight = 0.875f;
-                targetBottom = 1f;
                 break;
             case RATIO_4_3:
             default:

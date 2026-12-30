@@ -32,11 +32,18 @@ public class CameraAspectRatioTest {
     }
 
     @Test
-    public void sixteenByNineBecomesNineBySixteenInPortrait() {
-        assertEquals(new CropMath.CropRect(60, 0, 360, 640),
-                CameraAspectRatio.RATIO_16_9.centerCrop(480, 640));
-        assertEquals(new CropMath.CropRect(0, 60, 640, 360),
-                CameraAspectRatio.RATIO_16_9.centerCrop(640, 480));
+    public void selectableRatiosCycleFourThreeThreeTwoAndSquareOnly() {
+        assertEquals(CameraAspectRatio.RATIO_3_2, CameraAspectRatio.RATIO_4_3.next());
+        assertEquals(CameraAspectRatio.RATIO_1_1, CameraAspectRatio.RATIO_3_2.next());
+        assertEquals(CameraAspectRatio.RATIO_4_3, CameraAspectRatio.RATIO_1_1.next());
+        assertEquals(3, CameraAspectRatio.values().length);
+        assertEquals("4:3", CameraAspectRatio.RATIO_4_3.getLabel());
+        assertEquals("3:2", CameraAspectRatio.RATIO_3_2.getLabel());
+        assertEquals("1:1", CameraAspectRatio.RATIO_1_1.getLabel());
+        assertEquals(CameraAspectRatio.RATIO_3_2,
+                CameraAspectRatio.fromStoredName(CameraAspectRatio.RATIO_3_2.name()));
+        assertEquals(CameraAspectRatio.RATIO_4_3, CameraAspectRatio.fromStoredName("RATIO_16_9"));
+        assertEquals(CameraAspectRatio.RATIO_4_3, CameraAspectRatio.fromStoredName(null));
     }
 
     @Test
@@ -47,10 +54,8 @@ public class CameraAspectRatioTest {
                 CameraAspectRatio.RATIO_3_2.targetDimensions(false, ResolutionPreset.P480));
         assertEquals(new CropMath.Dimensions(640, 640),
                 CameraAspectRatio.RATIO_1_1.targetDimensions(true, ResolutionPreset.P480));
-        assertEquals(new CropMath.Dimensions(360, 640),
-                CameraAspectRatio.RATIO_16_9.targetDimensions(false, ResolutionPreset.P480));
-        assertEquals(new CropMath.Dimensions(960, 540),
-                CameraAspectRatio.RATIO_16_9.targetDimensions(true, ResolutionPreset.P720));
+        assertEquals(new CropMath.Dimensions(960, 640),
+                CameraAspectRatio.RATIO_3_2.targetDimensions(true, ResolutionPreset.P720));
         assertEquals(new CropMath.Dimensions(1440, 1440),
                 CameraAspectRatio.RATIO_1_1.targetDimensions(true, ResolutionPreset.P1080));
     }
@@ -58,8 +63,8 @@ public class CameraAspectRatioTest {
     @Test
     public void rejectsInvalidDimensions() {
         assertThrows(IllegalArgumentException.class,
-                () -> CameraAspectRatio.RATIO_16_9.centerCrop(0, 640));
+                () -> CameraAspectRatio.RATIO_3_2.centerCrop(0, 640));
         assertThrows(IllegalArgumentException.class,
-                () -> CameraAspectRatio.RATIO_3_2.centerCrop(640, -1));
+                () -> CameraAspectRatio.RATIO_1_1.centerCrop(640, -1));
     }
 }

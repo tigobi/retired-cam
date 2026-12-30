@@ -83,18 +83,26 @@ public final class FilmProcessor {
      */
     public Bitmap process(Bitmap source, int rotationDegrees, boolean mirrorHorizontally,
                           FilmStyle style, ResolutionPreset preset) {
+        return process(source, rotationDegrees, mirrorHorizontally, style, preset,
+                CameraAspectRatio.RATIO_4_3);
+    }
+
+    public Bitmap process(Bitmap source, int rotationDegrees, boolean mirrorHorizontally,
+                          FilmStyle style, ResolutionPreset preset,
+                          CameraAspectRatio aspectRatio) {
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(style, "style");
         Objects.requireNonNull(preset, "preset");
+        Objects.requireNonNull(aspectRatio, "aspectRatio");
         Bitmap framed = null;
         try {
             if (style.isDoubleExposure()) {
                 framed = frameBitmap(source, rotationDegrees, mirrorHorizontally,
-                        style.getAspectRatio(), preset, null);
+                        aspectRatio, preset, null);
                 return renderDoubleExposure(framed, framed);
             }
             framed = frameBitmap(source, rotationDegrees, mirrorHorizontally,
-                    style.getAspectRatio(), preset, style);
+                    aspectRatio, preset, style);
             Bitmap result = applyOptics(framed, style, System.currentTimeMillis());
             framed = null;
             return result;
@@ -110,7 +118,7 @@ public final class FilmProcessor {
     public Bitmap processJpeg(byte[] jpegBytes, int rotationDegrees, boolean mirrorHorizontally,
                               FilmStyle style, ResolutionPreset preset) {
         return processJpeg(jpegBytes, rotationDegrees, mirrorHorizontally, style, preset,
-                System.currentTimeMillis());
+                CameraAspectRatio.RATIO_4_3, System.currentTimeMillis());
     }
 
     /**
@@ -118,23 +126,33 @@ public final class FilmProcessor {
      */
     public Bitmap processJpeg(byte[] jpegBytes, int rotationDegrees, boolean mirrorHorizontally,
                               FilmStyle style, ResolutionPreset preset, long captureTimeMillis) {
+        return processJpeg(jpegBytes, rotationDegrees, mirrorHorizontally, style, preset,
+                CameraAspectRatio.RATIO_4_3, captureTimeMillis);
+    }
+
+    /**
+     * Fast capture entry point with the user-selected aspect ratio and capture timestamp.
+     */
+    public Bitmap processJpeg(byte[] jpegBytes, int rotationDegrees, boolean mirrorHorizontally,
+                              FilmStyle style, ResolutionPreset preset,
+                              CameraAspectRatio aspectRatio, long captureTimeMillis) {
         Objects.requireNonNull(jpegBytes, "jpegBytes");
         Objects.requireNonNull(style, "style");
         Objects.requireNonNull(preset, "preset");
+        Objects.requireNonNull(aspectRatio, "aspectRatio");
         Bitmap decoded = null;
         Bitmap framed = null;
         try {
-            decoded = decodeJpegSubsampled(jpegBytes, preset, style.getAspectRatio(),
-                    rotationDegrees);
+            decoded = decodeJpegSubsampled(jpegBytes, preset, aspectRatio, rotationDegrees);
             if (style.isDoubleExposure()) {
                 framed = frameBitmap(decoded, rotationDegrees, mirrorHorizontally,
-                        style.getAspectRatio(), preset, null);
+                        aspectRatio, preset, null);
                 recycleBitmap(decoded);
                 decoded = null;
                 return renderDoubleExposure(framed, framed);
             }
             framed = frameBitmap(decoded, rotationDegrees, mirrorHorizontally,
-                    style.getAspectRatio(), preset, style);
+                    aspectRatio, preset, style);
             recycleBitmap(decoded);
             decoded = null;
             Bitmap result = applyOptics(framed, style, captureTimeMillis);
@@ -152,9 +170,18 @@ public final class FilmProcessor {
     public Bitmap processDoubleExposureJpeg(byte[] firstJpeg, int firstRotationDegrees,
                                             byte[] secondJpeg, int secondRotationDegrees,
                                             boolean mirrorHorizontally, ResolutionPreset preset) {
+        return processDoubleExposureJpeg(firstJpeg, firstRotationDegrees, secondJpeg,
+                secondRotationDegrees, mirrorHorizontally, preset, CameraAspectRatio.RATIO_4_3);
+    }
+
+    public Bitmap processDoubleExposureJpeg(byte[] firstJpeg, int firstRotationDegrees,
+                                            byte[] secondJpeg, int secondRotationDegrees,
+                                            boolean mirrorHorizontally, ResolutionPreset preset,
+                                            CameraAspectRatio aspectRatio) {
         Objects.requireNonNull(firstJpeg, "firstJpeg");
         Objects.requireNonNull(secondJpeg, "secondJpeg");
         Objects.requireNonNull(preset, "preset");
+        Objects.requireNonNull(aspectRatio, "aspectRatio");
         Bitmap firstDecoded = null;
         Bitmap secondDecoded = null;
         Bitmap firstFramed = null;
@@ -162,16 +189,16 @@ public final class FilmProcessor {
         try {
             // Peak memory stays at one subsampled JPEG + two output-sized frames:
             // frame and recycle each decode before touching the next JPEG.
-            firstDecoded = decodeJpegSubsampled(firstJpeg, preset,
-                    FilmStyle.HOLGA_2X.getAspectRatio(), firstRotationDegrees);
+            firstDecoded = decodeJpegSubsampled(firstJpeg, preset, aspectRatio,
+                    firstRotationDegrees);
             firstFramed = frameBitmap(firstDecoded, firstRotationDegrees, mirrorHorizontally,
-                    FilmStyle.HOLGA_2X.getAspectRatio(), preset, null);
+                    aspectRatio, preset, null);
             recycleBitmap(firstDecoded);
             firstDecoded = null;
-            secondDecoded = decodeJpegSubsampled(secondJpeg, preset,
-                    FilmStyle.HOLGA_2X.getAspectRatio(), secondRotationDegrees);
+            secondDecoded = decodeJpegSubsampled(secondJpeg, preset, aspectRatio,
+                    secondRotationDegrees);
             secondFramed = frameBitmap(secondDecoded, secondRotationDegrees, mirrorHorizontally,
-                    FilmStyle.HOLGA_2X.getAspectRatio(), preset, null);
+                    aspectRatio, preset, null);
             recycleBitmap(secondDecoded);
             secondDecoded = null;
             return renderDoubleExposure(firstFramed, secondFramed);

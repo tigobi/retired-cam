@@ -32,6 +32,8 @@
     <string name="screen_flash">Screen flash</string>
 
     <string name="hud_resolution">480P</string>
+    <string name="hud_aspect_initial">4:3</string>
+    <string name="cd_hud_aspect">Switch aspect ratio</string>
     <string name="hud_mode_instant">INSTANT</string>
     <string name="hud_mode_roll">FILM 12</string>
     <string name="hud_frame_initial">0000</string>

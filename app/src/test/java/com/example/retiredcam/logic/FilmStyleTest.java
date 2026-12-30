@@ -31,22 +31,22 @@ public class FilmStyleTest {
 
     @Test
     public void iconicCameraMetadataMatchesSpecification() {
-        assertCamera(FilmStyle.GR_IIIX, "GR IIIx \u00B7 40MM", 40, CameraAspectRatio.RATIO_3_2,
+        assertCamera(FilmStyle.GR_IIIX, "GR IIIx \u00B7 40MM", 40,
                 0xFFF5F5F5, FilmStyle.DateStampStyle.NONE, false,
                 HighlightBloomStyle.NONE);
-        assertCamera(FilmStyle.CONTAX_T2, "CONTAX T2 \u00B7 38MM", 38, CameraAspectRatio.RATIO_3_2,
+        assertCamera(FilmStyle.CONTAX_T2, "CONTAX T2 \u00B7 38MM", 38,
                 0xFFFFF0D6, FilmStyle.DateStampStyle.QUARTZ, false,
                 HighlightBloomStyle.WARM_PRO_MIST);
-        assertCamera(FilmStyle.POLAROID_SX70, "SX-70 \u00B7 35MM", 35, CameraAspectRatio.RATIO_1_1,
+        assertCamera(FilmStyle.POLAROID_SX70, "SX-70 \u00B7 35MM", 35,
                 0xFFF0F6FF, FilmStyle.DateStampStyle.NONE, false,
                 HighlightBloomStyle.INSTANT_GLOW);
-        assertCamera(FilmStyle.CINE_800T, "CINE 800T \u00B7 28MM", 28, CameraAspectRatio.RATIO_16_9,
+        assertCamera(FilmStyle.CINE_800T, "CINE 800T \u00B7 28MM", 28,
                 0xFFE8F6FF, FilmStyle.DateStampStyle.NONE, false,
                 HighlightBloomStyle.RED_HALATION);
-        assertCamera(FilmStyle.CCD_2005, "CCD 2005 \u00B7 28MM", 28, CameraAspectRatio.RATIO_4_3,
+        assertCamera(FilmStyle.CCD_2005, "CCD 2005 \u00B7 28MM", 28,
                 0xFFEBF3FF, FilmStyle.DateStampStyle.DIGITAL, false,
                 HighlightBloomStyle.CCD_SPECULAR);
-        assertCamera(FilmStyle.HOLGA_2X, "HOLGA 2\u00D7 \u00B7 50MM", 50, CameraAspectRatio.RATIO_1_1,
+        assertCamera(FilmStyle.HOLGA_2X, "HOLGA 2\u00D7 \u00B7 50MM", 50,
                 0xFFFFEAD0, FilmStyle.DateStampStyle.NONE, true,
                 HighlightBloomStyle.NONE);
         assertEquals("RetiredCam GR-IIIx (40mm)", FilmStyle.GR_IIIX.getExifCameraModel());
@@ -84,12 +84,11 @@ public class FilmStyleTest {
     }
 
     private static void assertCamera(FilmStyle style, String hudName, int focalMm,
-                                     CameraAspectRatio aspectRatio, int flashTint,
+                                     int flashTint,
                                      FilmStyle.DateStampStyle dateStyle, boolean doubleExposure,
                                      HighlightBloomStyle bloomStyle) {
         assertEquals(hudName, style.getHudName());
         assertEquals(focalMm, style.getNativeFocalLengthMm());
-        assertEquals(aspectRatio, style.getAspectRatio());
         assertEquals(flashTint, style.getScreenFlashTint());
         assertEquals(dateStyle, style.getDateStampStyle());
         assertEquals(dateStyle != FilmStyle.DateStampStyle.NONE, style.hasDateStamp());

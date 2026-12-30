@@ -1,20 +1,21 @@
 package com.example.retiredcam.logic;
 
 /**
- * Camera-specific long:short aspect ratios with orientation-aware centered crop math.
+ * Selectable camera aspect ratios with orientation-aware centered crop math.
  */
 public enum CameraAspectRatio {
-    RATIO_4_3(4, 3),
-    RATIO_3_2(3, 2),
-    RATIO_1_1(1, 1),
-    RATIO_16_9(16, 9);
+    RATIO_4_3(4, 3, "4:3"),
+    RATIO_3_2(3, 2, "3:2"),
+    RATIO_1_1(1, 1, "1:1");
 
     private final int longSide;
     private final int shortSide;
+    private final String label;
 
-    CameraAspectRatio(int longSide, int shortSide) {
+    CameraAspectRatio(int longSide, int shortSide, String label) {
         this.longSide = longSide;
         this.shortSide = shortSide;
+        this.label = label;
     }
 
     public int getLongSide() {
@@ -25,9 +26,29 @@ public enum CameraAspectRatio {
         return shortSide;
     }
 
+    public String getLabel() {
+        return label;
+    }
+
+    public CameraAspectRatio next() {
+        CameraAspectRatio[] values = values();
+        return values[(ordinal() + 1) % values.length];
+    }
+
+    public static CameraAspectRatio fromStoredName(String name) {
+        if (name != null) {
+            for (CameraAspectRatio ratio : values()) {
+                if (ratio.name().equals(name)) {
+                    return ratio;
+                }
+            }
+        }
+        return RATIO_4_3;
+    }
+
     /**
      * Largest centered integer-pixel crop with this aspect ratio. Landscape sources use
-     * long:short; portrait sources use short:long so 16:9 becomes 9:16 upright.
+     * long:short; portrait sources use short:long so the crop stays upright.
      */
     public CropMath.CropRect centerCrop(int sourceWidth, int sourceHeight) {
         return centerCrop(sourceWidth, sourceHeight, sourceWidth > sourceHeight);

@@ -17,10 +17,6 @@ public class FocalLengthMapperTest {
                 FocalLengthMapper.zoomRatioForFocalLength(28f, nativeEq, 0.5f, 10f), EPSILON);
         assertEquals(35f / nativeEq,
                 FocalLengthMapper.zoomRatioForFocalLength(35f, nativeEq, 0.5f, 10f), EPSILON);
-        assertEquals(38f / nativeEq,
-                FocalLengthMapper.zoomRatioForFocalLength(38f, nativeEq, 0.5f, 10f), EPSILON);
-        assertEquals(40f / nativeEq,
-                FocalLengthMapper.zoomRatioForFocalLength(40f, nativeEq, 0.5f, 10f), EPSILON);
         assertEquals(50f / nativeEq,
                 FocalLengthMapper.zoomRatioForFocalLength(50f, nativeEq, 0.5f, 10f), EPSILON);
         assertEquals(40, FocalLengthMapper.effectiveFocalLengthMm(nativeEq, 40f / nativeEq));
@@ -48,32 +44,24 @@ public class FocalLengthMapperTest {
     }
 
     @Test
-    public void mapsAllSixCameraNativeFocalsIntoReachableZoomRatios() {
-        for (FilmStyle style : FilmStyle.values()) {
-            float nativeEq = 24f;
-            float ratio = FocalLengthMapper.zoomRatioForFocalLength(
-                    style.getNativeFocalLengthMm(), nativeEq, 0.5f, 6f);
-            assertEquals(ratio, style.getNativeFocalLengthMm() / nativeEq, EPSILON);
-            assertEquals(Math.round(nativeEq * ratio),
-                    FocalLengthMapper.effectiveFocalLengthMm(nativeEq, ratio));
-        }
-        assertEquals(35, FilmStyle.POLAROID_SX70.getNativeFocalLengthMm());
-        assertEquals(38, FilmStyle.CONTAX_T2.getNativeFocalLengthMm());
-    }
-
-    @Test
-    public void manualCycleKeepsNativeFirstThenDeduplicatedReachableSteps() {
-        assertArrayEquals(new int[]{40, 28, 35, 50},
-                FocalLengthMapper.buildManualFocalCycle(40, 24f, 1f, 3f));
-        assertArrayEquals(new int[]{28, 35, 40, 50},
-                FocalLengthMapper.buildManualFocalCycle(28, 24f, 1f, 3f));
-        assertArrayEquals(new int[]{35, 28, 40, 50},
-                FocalLengthMapper.buildManualFocalCycle(35, 24f, 1f, 3f));
-        assertArrayEquals(new int[]{50, 28, 35, 40},
-                FocalLengthMapper.buildManualFocalCycle(50, 24f, 1f, 3f));
-        assertArrayEquals(new int[]{28, 35},
-                FocalLengthMapper.buildManualFocalCycle(40, 24f, 1f, 1.5f));
+    public void manualCycleIsNativeThen35Then50SkippingDuplicatesAndUnreachableSteps() {
+        assertArrayEquals(new int[]{24, 35, 50},
+                FocalLengthMapper.buildManualFocalCycle(24f, 1f, 8f));
+        assertArrayEquals(new int[]{24, 35},
+                FocalLengthMapper.buildManualFocalCycle(24f, 1f, 1.8f));
+        assertArrayEquals(new int[]{24},
+                FocalLengthMapper.buildManualFocalCycle(24f, 1f, 1.2f));
+        assertArrayEquals(new int[]{35, 50},
+                FocalLengthMapper.buildManualFocalCycle(35f, 1f, 3f));
+        assertArrayEquals(new int[]{50},
+                FocalLengthMapper.buildManualFocalCycle(50f, 1f, 3f));
+        assertArrayEquals(new int[]{50, 35},
+                FocalLengthMapper.buildManualFocalCycle(50f, 0.5f, 3f));
+        assertArrayEquals(new int[]{24, 50},
+                FocalLengthMapper.buildManualFocalCycle(24f, 1.9f, 3f));
         assertArrayEquals(new int[0],
-                FocalLengthMapper.buildManualFocalCycle(40, 24f, 1f, 1f));
+                FocalLengthMapper.buildManualFocalCycle(0f, 1f, 2f));
+        assertArrayEquals(new int[0],
+                FocalLengthMapper.buildManualFocalCycle(24f, 2f, 1f));
     }
 }
