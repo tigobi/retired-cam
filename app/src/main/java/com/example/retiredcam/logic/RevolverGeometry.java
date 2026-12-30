@@ -18,10 +18,8 @@ public final class RevolverGeometry {
     public static final float FLUTE_SCOOP_RADIUS_TO_DRUM_RATIO = 1.45f;
     public static final float FLUTE_SCOOP_CENTER_TO_DRUM_RATIO = 2.40f;
 
-    /** Primer radii relative to the bore/cartridge radius. */
+    /** Primer radius relative to the bore/cartridge radius. */
     public static final float PRIMER_LIVE_RADIUS_RATIO = 0.48f;
-    public static final float PRIMER_BLIND_RADIUS_RATIO = 0.33f;
-    public static final float DENT_TO_BLIND_PRIMER_RATIO = 0.38f;
     public static final float LABEL_TEXT_SIZE_TO_CHAMBER_RATIO = 0.24f;
     public static final float LABEL_MAX_WIDTH_TO_INNER_PRIMER_RATIO = 1.65f;
 
@@ -34,11 +32,11 @@ public final class RevolverGeometry {
     private RevolverGeometry() {
     }
 
-    public static float primerRadius(float chamberRadius, boolean liveMode) {
+    public static float primerRadius(float chamberRadius) {
         if (chamberRadius <= 0f) {
             throw new IllegalArgumentException("chamberRadius must be positive");
         }
-        return chamberRadius * (liveMode ? PRIMER_LIVE_RADIUS_RATIO : PRIMER_BLIND_RADIUS_RATIO);
+        return chamberRadius * PRIMER_LIVE_RADIUS_RATIO;
     }
 
     public static float fluteValleyRadius(float drumRadius) {

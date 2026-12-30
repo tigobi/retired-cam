@@ -173,26 +173,24 @@ public class ChamberManagerTest {
     }
 
     @Test
-    public void blindJumpAlwaysUsesTwoToFiveChambersAndNeverSameSlot() {
+    public void autoAdvanceMovesOneChamberWhileLockKeepsCurrentCamera() {
         ChamberManager manager = new ChamberManager(123L);
-        Random random = new Random(987654321L);
-        boolean[] sawStep = new boolean[ChamberManager.MAX_BLIND_STEP + 1];
+        FilmStyle[] order = manager.getChambers();
+        manager.setChamber(4);
 
-        for (int i = 0; i < 1000; i++) {
-            int before = manager.getCurrentIndex();
-            int step = manager.advanceBlind(random);
-            assertTrue("step=" + step, step >= ChamberManager.MIN_BLIND_STEP
-                    && step <= ChamberManager.MAX_BLIND_STEP);
-            assertEquals((before + step) % ChamberManager.CHAMBER_COUNT, manager.getCurrentIndex());
-            assertTrue(manager.getCurrentIndex() != before);
-            sawStep[step] = true;
-        }
-        for (int step = ChamberManager.MIN_BLIND_STEP; step <= ChamberManager.MAX_BLIND_STEP; step++) {
-            assertTrue("Expected blind step " + step + " to occur", sawStep[step]);
-        }
-        assertEquals(ChamberManager.MIN_BLIND_STEP, 2);
-        assertEquals(ChamberManager.MAX_BLIND_STEP, 5);
-        assertThrows(NullPointerException.class, () -> manager.advanceBlind(null));
+        assertEquals(order[4], manager.advanceAfterShot(true));
+        assertEquals(4, manager.getCurrentIndex());
+
+        assertEquals(order[5], manager.advanceAfterShot(false));
+        assertEquals(5, manager.getCurrentIndex());
+
+        // AUTO wraps from the last chamber back to the first.
+        assertEquals(order[0], manager.advanceAfterShot(false));
+        assertEquals(0, manager.getCurrentIndex());
+
+        // LOCK after the wrap leaves the selected chamber untouched.
+        assertEquals(order[0], manager.advanceAfterShot(true));
+        assertEquals(0, manager.getCurrentIndex());
     }
 
     @Test

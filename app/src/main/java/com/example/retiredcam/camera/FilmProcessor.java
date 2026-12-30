@@ -77,7 +77,7 @@ public final class FilmProcessor {
      * Runs the single-frame pipeline: orientation, front-camera mirroring, 3:4/4:3 center crop,
      * scaling to the selected preset and the selected effect. The source bitmap remains owned by
      * the caller; the returned bitmap is a new mutable bitmap. HOLGA_2X shots use
-     * {@link #processDoubleExposure(Bitmap, Bitmap, boolean)} with two in-memory raw exposures.
+     * {@link #processDoubleExposure(Bitmap, Bitmap)} with two in-memory raw exposures.
      */
     public Bitmap process(Bitmap source, int rotationDegrees, boolean mirrorHorizontally,
                           FilmStyle style, ResolutionPreset preset) {
@@ -92,7 +92,7 @@ public final class FilmProcessor {
             if (style.isDoubleExposure()) {
                 // Single-source fallback never reads another frame; it still uses two fresh passes
                 // of the same in-memory raw data so no previous session can leak into the result.
-                result = renderDoubleExposure(raw, raw, false);
+                result = renderDoubleExposure(raw, raw);
             } else {
                 result = applyStyle(raw, style);
             }
@@ -125,12 +125,8 @@ public final class FilmProcessor {
     /**
      * Blends two freshly captured, already-normalized exposures with a clean SCREEN/alpha composite
      * and a subtle warm edge light leak. The inputs stay owned by the caller.
-     *
-     * @param naturalShift when true (BLIND rapid burst) the second exposure gets a slight handheld
-     *                     shift, scale and roll; when false (LIVE composed pair) the two exposures
-     *                     are registered for a clean double image.
      */
-    public Bitmap processDoubleExposure(Bitmap firstRaw, Bitmap secondRaw, boolean naturalShift) {
+    public Bitmap processDoubleExposure(Bitmap firstRaw, Bitmap secondRaw) {
         Objects.requireNonNull(firstRaw, "firstRaw");
         Objects.requireNonNull(secondRaw, "secondRaw");
         if (firstRaw.isRecycled() || secondRaw.isRecycled()) {
@@ -140,7 +136,7 @@ public final class FilmProcessor {
                 || firstRaw.getHeight() != secondRaw.getHeight()) {
             throw new IllegalArgumentException("Exposures must share output dimensions");
         }
-        return renderDoubleExposure(firstRaw, secondRaw, naturalShift);
+        return renderDoubleExposure(firstRaw, secondRaw);
     }
 
     private Bitmap normalize(Bitmap source, int rotationDegrees, boolean mirrorHorizontally,
@@ -201,7 +197,7 @@ public final class FilmProcessor {
             case CCD_2005:
                 return renderCcd2005(raw);
             case HOLGA_2X:
-                return renderDoubleExposure(raw, raw, false);
+                return renderDoubleExposure(raw, raw);
             default:
                 throw new IllegalArgumentException("Unsupported style: " + style);
         }
@@ -483,7 +479,7 @@ public final class FilmProcessor {
         output.setPixels(dst, 0, width, 0, 0, width, height);
     }
 
-    private Bitmap renderDoubleExposure(Bitmap firstRaw, Bitmap secondRaw, boolean naturalShift) {
+    private Bitmap renderDoubleExposure(Bitmap firstRaw, Bitmap secondRaw) {
         int width = firstRaw.getWidth();
         int height = firstRaw.getHeight();
         Bitmap output = firstRaw.copy(Bitmap.Config.ARGB_8888, true);
@@ -495,23 +491,8 @@ public final class FilmProcessor {
             Paint screen = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
             screen.setAlpha(Math.round(DOUBLE_EXPOSURE_BLEND_ALPHA * 255f));
             screen.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SCREEN));
-            if (naturalShift) {
-                // Small handheld drift between the two burst frames: mild X/Y offset, roll and
-                // slight overscan so no exposed edge enters the final frame.
-                float offsetX = signedFraction(0.018f, 0.045f) * width;
-                float offsetY = signedFraction(0.016f, 0.040f) * height;
-                float angle = signedFraction(0.8f, 2.0f);
-                float scale = 1.055f + random.nextFloat() * 0.025f;
-                Matrix matrix = new Matrix();
-                matrix.postTranslate(-width * 0.5f, -height * 0.5f);
-                matrix.postScale(scale, scale);
-                matrix.postRotate(angle);
-                matrix.postTranslate(width * 0.5f + offsetX, height * 0.5f + offsetY);
-                canvas.drawBitmap(secondRaw, matrix, screen);
-            } else {
-                // LIVE pair is already framed as one composition: clean registered SCREEN blend.
-                canvas.drawBitmap(secondRaw, 0f, 0f, screen);
-            }
+            // The pair is framed as one composition: clean registered SCREEN blend.
+            canvas.drawBitmap(secondRaw, 0f, 0f, screen);
 
             applyHolgaGradeInPlace(output);
             applyGrain(output, 0.028f, false);
@@ -705,8 +686,4 @@ public final class FilmProcessor {
         return 1f - scaledStrength * smoothstep(inner, 1f, distance);
     }
 
-    private float signedFraction(float minMagnitude, float maxMagnitude) {
-        float magnitude = minMagnitude + random.nextFloat() * (maxMagnitude - minMagnitude);
-        return random.nextBoolean() ? magnitude : -magnitude;
-    }
 }

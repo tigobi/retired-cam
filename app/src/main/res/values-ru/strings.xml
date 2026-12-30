@@ -59,12 +59,11 @@
     <string name="exposure_unavailable">Экспозиция недоступна для этой камеры.</string>
     <string name="zoom_unavailable">Зум недоступен для этой камеры.</string>
     <string name="cd_toggle_mode">Переключить режим СРАЗУ или ПЛЁНКА 12</string>
-    <string name="mode_blind">СКРЫТО</string>
-    <string name="mode_live">ПРЕВЬЮ</string>
+    <string name="mode_auto">АВТО</string>
+    <string name="mode_lock">ФИКС</string>
     <string name="mode_divider">|</string>
-    <string name="cd_toggle_live">Переключить съёмку вслепую или с превью фильтров</string>
+    <string name="cd_toggle_lock">Переключить автопрокрутку и фиксацию камеры</string>
     <string name="fire_prompt">СНЯТЬ</string>
-    <string name="fire_preset_blind">СКРЫТО // ???</string>
     <string name="fire_preset_double">ДВОЙНАЯ 2×</string>
     <string name="fire_prompt_double_half" tools:ignore="TypographyFractions">2× (1/2)</string>
     <string name="fire_arrow">↓</string>
@@ -143,13 +142,13 @@
     <string name="guide_num_05">05</string>
     <string name="guide_item_1_title">БАРАБАН И СПУСК</string>
     <string name="guide_item_1_body">Нажми на верхнюю камору, чтобы снять. Крути барабан свайпом или тапни по соседнему патрону.</string>
-    <string name="guide_item_2_title">ПРЕВЬЮ И СКРЫТЫЙ РЕЖИМ</string>
-    <string name="guide_item_2_body">В «ПРЕВЬЮ» видны камеры, фокусное и картинка в реальном времени; 2× накладывает первый кадр полупрозрачным слоем для наводки. В «СКРЫТО» всё спрятано, барабан крутится случайно, а 2× снимает два кадра подряд.</string>
+    <string name="guide_item_2_title">АВТО И ФИКС</string>
+    <string name="guide_item_2_body">«АВТО» прокручивает барабан на следующую камеру после каждого кадра. «ФИКС» закрепляет текущую камеру для быстрой серии — переключить её вручную можно в любой момент.</string>
     <string name="guide_item_3_title">СРАЗУ И ПЛЁНКА 12</string>
     <string name="guide_item_3_body">«СРАЗУ» сохраняет фото прямо в галерею. «ПЛЁНКА 12» прячет до 12 кадров, пока ты не нажмёшь «ПРОЯВИТЬ».</string>
     <string name="guide_item_4_title">ОПТИКА, ВСПЫШКА И КНОПКИ</string>
     <string name="guide_item_4_body">Тапни по разрешению сверху для 480P/720P/1080P. Фронтальная вспышка подсвечивает экран и даёт импульс при съёмке. Кнопки громкости работают как спуск.</string>
-    <string name="guide_item_5_title">ПЕРЕЗАРЯД И КОНТАКТ-ЛИСТ</string>
-    <string name="guide_item_5_body">«ПЕРЕЗАРЯД» перемешивает каморы, сбрасывает отстрелянные гильзы и отменяет незавершённый кадр 2×. В галерее можно собрать контакт-лист под 35 мм.</string>
+    <string name="guide_item_5_title">ПЕРЕЗАРЯД И КОЛЛАЖ</string>
+    <string name="guide_item_5_body">«ПЕРЕЗАРЯД» перемешивает каморы, сбрасывает отстрелянные гильзы и отменяет незавершённый кадр 2×. В галерее можно собрать коллаж на тёмном или бумажном фоне.</string>
     <string name="guide_dismiss">ПОНЯТНО</string>
 </resources>

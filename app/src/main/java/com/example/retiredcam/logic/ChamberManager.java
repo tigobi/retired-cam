@@ -9,8 +9,6 @@ import java.util.Random;
  */
 public final class ChamberManager {
     public static final int CHAMBER_COUNT = 6;
-    public static final int MIN_BLIND_STEP = 2;
-    public static final int MAX_BLIND_STEP = 5;
 
     private final FilmStyle[] chambers = new FilmStyle[CHAMBER_COUNT];
     private final boolean[] spentPrimers = new boolean[CHAMBER_COUNT];
@@ -102,14 +100,13 @@ public final class ChamberManager {
     }
 
     /**
-     * BLIND mode post-shot jump: advances by a random 2-5 chambers and returns that step count.
-     * The step can never be 0 or 1, so the next shot never lands on the same or predictable slot.
+     * AUTO advances one chamber after a completed shot; LOCK keeps the current camera selected.
      */
-    public int advanceBlind(Random random) {
-        Objects.requireNonNull(random, "random");
-        int step = MIN_BLIND_STEP + random.nextInt(MAX_BLIND_STEP - MIN_BLIND_STEP + 1);
-        advanceBy(step);
-        return step;
+    public FilmStyle advanceAfterShot(boolean drumLocked) {
+        if (drumLocked) {
+            return getCurrentStyle();
+        }
+        return advance();
     }
 
     public void setChamber(int index) {

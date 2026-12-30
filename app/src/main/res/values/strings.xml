@@ -59,12 +59,11 @@
     <string name="exposure_unavailable">Exposure control unavailable on this lens.</string>
     <string name="zoom_unavailable">Zoom control unavailable.</string>
     <string name="cd_toggle_mode">Toggle Instant or Roll 12 shooting mode</string>
-    <string name="mode_blind">BLIND</string>
-    <string name="mode_live">LIVE</string>
+    <string name="mode_auto">AUTO</string>
+    <string name="mode_lock">LOCK</string>
     <string name="mode_divider">|</string>
-    <string name="cd_toggle_live">Toggle blind neutral preview or live filtered preview</string>
+    <string name="cd_toggle_lock">Switch between auto-advance and locked camera</string>
     <string name="fire_prompt">TAP TO FIRE</string>
-    <string name="fire_preset_blind">BLIND // ???</string>
     <string name="fire_preset_double">DOUBLE 2×</string>
     <string name="fire_prompt_double_half" tools:ignore="TypographyFractions">2× (1/2)</string>
     <string name="fire_arrow">↓</string>
@@ -141,13 +140,13 @@
     <string name="guide_num_05">05</string>
     <string name="guide_item_1_title">DRUM &amp; SHUTTER</string>
     <string name="guide_item_1_body">Tap the top chamber to shoot. Swipe the drum to spin, or tap a side cartridge to load it.</string>
-    <string name="guide_item_2_title">LIVE &amp; BLIND</string>
-    <string name="guide_item_2_body">LIVE shows camera codes, native focal length, and live preview; 2× overlays the first shot to frame the second. BLIND hides everything, spins randomly, and fires 2× as a quick pair.</string>
+    <string name="guide_item_2_title">AUTO &amp; LOCK</string>
+    <string name="guide_item_2_body">AUTO advances the drum to the next camera after every shot. LOCK keeps your current camera fixed for rapid series — you can still spin or tap another chamber anytime.</string>
     <string name="guide_item_3_title">INSTANT &amp; FILM 12</string>
     <string name="guide_item_3_body">INSTANT saves straight to your gallery. FILM 12 holds up to 12 hidden frames until you tap DEVELOP.</string>
     <string name="guide_item_4_title">OPTICS, FLASH &amp; KEYS</string>
     <string name="guide_item_4_body">Tap resolution in the top bar for 480P/720P/1080P. Front flash lights the screen frame and pulses on capture. Volume keys also fire the shutter.</string>
-    <string name="guide_item_5_title">RELOAD &amp; CONTACT SHEET</string>
-    <string name="guide_item_5_body">RELOAD shuffles chambers, resets spent primers, and cancels an unfinished 2× shot. Open the gallery to build 35mm contact sheets.</string>
+    <string name="guide_item_5_title">RELOAD &amp; COLLAGE</string>
+    <string name="guide_item_5_body">RELOAD shuffles chambers, resets spent primers, and cancels an unfinished 2× shot. Open the gallery to build dark or paper collages.</string>
     <string name="guide_dismiss">GOT IT</string>
 </resources>

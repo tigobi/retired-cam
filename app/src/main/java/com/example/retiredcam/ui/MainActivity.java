@@ -102,25 +102,23 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Retired Camera activity: permissions, CameraX binding, blind capture flow and UI orchestration.
+ * Retired Camera activity: permissions, CameraX binding, capture flow and UI orchestration.
  */
 public class MainActivity extends AppCompatActivity {
     private static final String TAG = "RetiredCam";
     private static final long BADGE_VISIBLE_MS = 1500L;
     private static final long BADGE_FADE_OUT_MS = 180L;
-    private static final long BLIND_DOUBLE_BURST_DELAY_MS = 380L;
     private static final long EV_STEPPER_COLLAPSE_DELAY_MS = 2500L;
     private static final long SCREEN_FLASH_FADE_IN_MS = 60L;
     private static final long SCREEN_FLASH_COMPLETION_DELAY_MS = 120L;
     private static final long SCREEN_FLASH_FADE_OUT_MS = 120L;
     private static final long SCREEN_FLASH_MIN_TIMEOUT_MS = 800L;
     private static final long SCREEN_FLASH_MAX_TIMEOUT_MS = 3000L;
-    private static final int BLIND_NEUTRAL_FOCAL_MM = 28;
     private static final float DOUBLE_GHOST_ALPHA = 0.42f;
-    private static final float SECOND_BURST_FLASH_ALPHA = 0.58f;
     private static final String STATE_PREFS = ResolutionPreset.PREFS_NAME;
     private static final String KEY_FRAME_COUNTER = "frame_counter";
     private static final String KEY_ROLL_MODE = "roll_mode";
+    private static final String KEY_DRUM_LOCKED = "drum_locked";
     private static final String KEY_HAS_FIRED_SHOT = "has_fired_shot";
     private static final String KEY_HAS_SEEN_GUIDE = "has_seen_guide";
     private static final String KEY_GUIDE_REOPEN_PENDING = "guide_reopen_pending";
@@ -155,9 +153,9 @@ public class MainActivity extends AppCompatActivity {
     private TextView modeToggleButton;
     private TextView developButton;
     private TextView rollCounterBadge;
-    private TextView blindModeLabel;
-    private TextView liveModeLabel;
-    private View liveModeToggle;
+    private TextView autoModeLabel;
+    private TextView lockModeLabel;
+    private View drumModeToggle;
     private View shoulderReloadButton;
     private ImageView doubleExposureGhost;
     private PreviewVignetteView previewVignette;
@@ -181,13 +179,10 @@ public class MainActivity extends AppCompatActivity {
             runOnUiThread(MainActivity.this::clearScreenFlashUi);
         }
     };
-    private boolean liveMode = true;
     private boolean screenFlashPulseActive;
     private Runnable pendingScreenFlashComplete;
     private Runnable pendingScreenFlashSafety;
     private Bitmap pendingDoubleExposure;
-    private Bitmap burstIntermediateRaw;
-    private Runnable burstSecondShotRunnable;
     private ObjectAnimator firePromptPulseAnimator;
     private volatile int liveDoubleSessionToken;
 
@@ -196,6 +191,7 @@ public class MainActivity extends AppCompatActivity {
     private int frameCounter;
     private int rollCount;
     private boolean rollMode;
+    private boolean drumLocked;
     private boolean hasFiredShot;
     private int heroBottomInsetPx;
     private boolean rollExportInProgress;
@@ -258,6 +254,7 @@ public class MainActivity extends AppCompatActivity {
         frameCounter = statePrefs.getInt(KEY_FRAME_COUNTER, 0);
         hasFiredShot = statePrefs.getBoolean(KEY_HAS_FIRED_SHOT, frameCounter > 0);
         rollMode = statePrefs.getBoolean(KEY_ROLL_MODE, false);
+        drumLocked = statePrefs.getBoolean(KEY_DRUM_LOCKED, false);
         rollCount = rollStore.count();
         resolutionPreset = ResolutionPreset.fromStoredName(
                 statePrefs.getString(ResolutionPreset.PREF_KEY, null));
@@ -266,6 +263,7 @@ public class MainActivity extends AppCompatActivity {
         updateExposureUi();
         updateZoomUi();
         updateModeUi();
+        updateDrumModeUi();
         updateFirePrompt();
         soundHelper = new SoundHelper();
         // v2.6 double exposure is session-only; remove any orphaned legacy disk cache first.
@@ -380,9 +378,9 @@ public class MainActivity extends AppCompatActivity {
         hudResolution = findViewById(R.id.hudResolution);
         doubleExposureGhost = findViewById(R.id.doubleExposureGhost);
         previewVignette = findViewById(R.id.previewVignette);
-        liveModeToggle = findViewById(R.id.liveModeToggle);
-        blindModeLabel = findViewById(R.id.blindModeLabel);
-        liveModeLabel = findViewById(R.id.liveModeLabel);
+        drumModeToggle = findViewById(R.id.drumModeToggle);
+        autoModeLabel = findViewById(R.id.autoModeLabel);
+        lockModeLabel = findViewById(R.id.lockModeLabel);
         shoulderReloadButton = findViewById(R.id.shoulderReloadButton);
         hudFrameCounter = findViewById(R.id.hudFrameCounter);
         hudExposure = findViewById(R.id.hudExposure);
@@ -431,12 +429,9 @@ public class MainActivity extends AppCompatActivity {
         focusReticleView.setOnFocusTapListener(this::handleTapToFocus);
         modeToggleButton.setOnClickListener(v -> toggleShootingMode());
         developButton.setOnClickListener(v -> developRoll(false));
-        liveModeToggle.setOnClickListener(v -> toggleLiveMode());
+        drumModeToggle.setOnClickListener(v -> toggleDrumMode());
 
         revolverView.setChamberStyles(chamberManager.getChambers());
-        revolverView.setLiveMode(true);
-        liveMode = true;
-        updateLiveModeUi();
         configureHeroCylinderLayout();
 
         revolverView.setOnCylinderListener(new RevolverCylinderView.OnCylinderListener() {
@@ -451,9 +446,7 @@ public class MainActivity extends AppCompatActivity {
                 chamberManager.setChamber(chamberIndex);
                 updateLivePreview();
                 updateFirePrompt();
-                if (liveMode) {
-                    applyFocalForCurrentMode();
-                }
+                applyFocalForCurrentMode();
             }
 
             @Override
@@ -507,25 +500,25 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void toggleLiveMode() {
-        cancelPendingDoubleExposure();
-        liveMode = revolverView.toggleLiveMode();
-        updateLiveModeUi();
-        updateLivePreview();
-        updateFirePrompt();
-        applyFocalForCurrentMode();
-        updateZoomUi();
+    private void toggleDrumMode() {
+        drumLocked = !drumLocked;
+        statePrefs.edit().putBoolean(KEY_DRUM_LOCKED, drumLocked).apply();
+        updateDrumModeUi();
+        if (soundHelper != null) {
+            soundHelper.playTick();
+        }
+        drumModeToggle.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
     }
 
-    private void updateLiveModeUi() {
+    private void updateDrumModeUi() {
         int activeColor = getColor(R.color.fg);
         int inactiveColor = getColor(R.color.mode_inactive);
-        blindModeLabel.setTextColor(liveMode ? inactiveColor : activeColor);
-        liveModeLabel.setTextColor(liveMode ? activeColor : inactiveColor);
-        blindModeLabel.setBackgroundResource(liveMode ? 0 : R.drawable.bg_segment_active);
-        liveModeLabel.setBackgroundResource(liveMode ? R.drawable.bg_segment_active : 0);
-        blindModeLabel.setSelected(!liveMode);
-        liveModeLabel.setSelected(liveMode);
+        autoModeLabel.setTextColor(drumLocked ? inactiveColor : activeColor);
+        lockModeLabel.setTextColor(drumLocked ? activeColor : inactiveColor);
+        autoModeLabel.setBackgroundResource(drumLocked ? 0 : R.drawable.bg_segment_active);
+        lockModeLabel.setBackgroundResource(drumLocked ? R.drawable.bg_segment_active : 0);
+        autoModeLabel.setSelected(!drumLocked);
+        lockModeLabel.setSelected(drumLocked);
     }
 
     private void updateResolutionUi() {
@@ -632,12 +625,6 @@ public class MainActivity extends AppCompatActivity {
         FilmStyle style = chamberManager.getCurrentStyle();
         if (frontFillBorder != null) {
             frontFillBorder.setFlashTintColor(currentScreenFlashTint());
-        }
-        if (!liveMode) {
-            previewFilterPaint.setColorFilter(null);
-            previewView.setLayerType(View.LAYER_TYPE_NONE, null);
-            previewVignette.setVisibility(View.GONE);
-            return;
         }
         previewFilterPaint.setColorFilter(previewFilterFor(style));
         previewView.setLayerType(View.LAYER_TYPE_HARDWARE, previewFilterPaint);
@@ -772,10 +759,6 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         fireArrow.setVisibility(View.GONE);
-        if (!liveMode) {
-            firePromptText.setText(R.string.fire_preset_blind);
-            return;
-        }
         FilmStyle style = chamberManager.getCurrentStyle();
         firePromptText.setText(style.getHudName());
     }
@@ -1171,17 +1154,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void applyFocalForCurrentMode() {
-        if (liveMode) {
-            manualFocalOverride = false;
-            applyFocalLength(chamberManager.getCurrentStyle().getNativeFocalLengthMm(), false);
-        } else {
-            applyBlindNeutralFocal();
-        }
-    }
-
-    private void applyBlindNeutralFocal() {
         manualFocalOverride = false;
-        applyFocalLength(BLIND_NEUTRAL_FOCAL_MM, false);
+        applyFocalLength(chamberManager.getCurrentStyle().getNativeFocalLengthMm(), false);
     }
 
     private void applyFocalLength(int targetFocalMm, boolean manualOverride) {
@@ -1272,9 +1246,7 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, R.string.zoom_unavailable, Toast.LENGTH_SHORT).show();
             return;
         }
-        int baseFocalMm = liveMode
-                ? chamberManager.getCurrentStyle().getNativeFocalLengthMm()
-                : BLIND_NEUTRAL_FOCAL_MM;
+        int baseFocalMm = chamberManager.getCurrentStyle().getNativeFocalLengthMm();
         int[] options = FocalLengthMapper.buildManualFocalCycle(
                 baseFocalMm, nativeEquivalentFocalMm,
                 state.getMinZoomRatio(), state.getMaxZoomRatio());
@@ -1289,7 +1261,7 @@ public class MainActivity extends AppCompatActivity {
                 break;
             }
         }
-        boolean manual = liveMode && nextFocal != baseFocalMm;
+        boolean manual = nextFocal != baseFocalMm;
         applyFocalLength(nextFocal, manual);
     }
 
@@ -1339,11 +1311,8 @@ public class MainActivity extends AppCompatActivity {
             hudZoom.setAlpha(0.35f);
             return;
         }
-        int nativeCameraFocal = liveMode
-                ? chamberManager.getCurrentStyle().getNativeFocalLengthMm()
-                : BLIND_NEUTRAL_FOCAL_MM;
-        boolean overridden = liveMode && manualFocalOverride
-                && currentFocalLengthMm != nativeCameraFocal;
+        int nativeCameraFocal = chamberManager.getCurrentStyle().getNativeFocalLengthMm();
+        boolean overridden = manualFocalOverride && currentFocalLengthMm != nativeCameraFocal;
         hudZoom.setText(formatFocalHud(currentFocalLengthMm, overridden));
         hudZoom.setAlpha(1f);
     }
@@ -1629,8 +1598,7 @@ public class MainActivity extends AppCompatActivity {
                 && (pendingDoubleExposure == null || pendingDoubleExposure.isRecycled())) {
             cancelPendingDoubleExposure();
         }
-        final boolean liveAtTrigger = liveMode;
-        final DoubleExposureState.Plan plan = doubleExposureState.planFor(liveAtTrigger, capturedStyle);
+        final DoubleExposureState.Plan plan = doubleExposureState.planFor(capturedStyle);
         final boolean mirror = lensFacing == CameraSelector.LENS_FACING_FRONT;
         final boolean intoRoll = rollMode;
         final long captureTimeMillis = System.currentTimeMillis();
@@ -1725,7 +1693,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
-        // BLIND double-burst and all single-exposure styles expose/advance mechanically at trigger.
+        // Single-exposure styles expose and advance mechanically at trigger.
         chamberManager.markCurrentSpent();
         revolverView.markChamberSpent(selectedChamber);
         isCapturing = true;
@@ -1733,43 +1701,10 @@ public class MainActivity extends AppCompatActivity {
         updateShutterEnabled();
         updateModeUi();
 
-        if (plan == DoubleExposureState.Plan.BLIND_BURST) {
-            // The user cannot see that 2x is armed, so one tap drives a locked rapid double-burst.
-            int blindJump = chamberManager.advanceBlind(random);
-            revolverView.advanceByChambers(blindJump);
-            try {
-                capture.takePicture(ContextCompat.getMainExecutor(this),
-                        new ImageCapture.OnImageCapturedCallback() {
-                            @Override
-                            public void onCaptureSuccess(@NonNull ImageProxy image) {
-                                if (!enqueueImageProcessing(image, () -> processBlindBurstFirst(
-                                        image, mirror, intoRoll, captureTimeMillis,
-                                        capturePreset, capturedFocalLengthMm, captureToken))) {
-                                    finishCaptureWithError(
-                                            R.string.processing_failed, captureToken);
-                                }
-                            }
-
-                            @Override
-                            public void onError(@NonNull ImageCaptureException exception) {
-                                Log.e(TAG, "BLIND double-burst frame 1 failed", exception);
-                                finishCaptureWithError(R.string.capture_failed, captureToken);
-                            }
-                        });
-            } catch (RuntimeException error) {
-                Log.e(TAG, "Unable to start BLIND double-burst frame 1", error);
-                finishCaptureWithError(R.string.capture_failed, captureToken);
-            }
-            return;
-        }
-
-        // Instant mechanical advance before any file callback: LIVE steps +1, BLIND jumps 2-5.
-        if (liveAtTrigger) {
-            chamberManager.advance();
+        // AUTO advances +1 immediately; LOCK keeps the current chamber and camera active.
+        chamberManager.advanceAfterShot(drumLocked);
+        if (!drumLocked) {
             revolverView.advanceOneChamber();
-        } else {
-            int blindJump = chamberManager.advanceBlind(random);
-            revolverView.advanceByChambers(blindJump);
         }
 
         try {
@@ -1944,7 +1879,7 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
             try {
-                processed = filmProcessor.processDoubleExposure(firstSnapshot, secondRaw, false);
+                processed = filmProcessor.processDoubleExposure(firstSnapshot, secondRaw);
                 if (sessionToken != liveDoubleSessionToken) {
                     runOnUiThread(() -> finishAbortedLiveDoubleCapture(captureToken));
                     return;
@@ -1975,132 +1910,6 @@ public class MainActivity extends AppCompatActivity {
             recycleBitmap(processed);
             recycleBitmap(secondRaw);
             recycleBitmap(firstSnapshot);
-        }
-    }
-
-    /**
-     * BLIND double-burst frame 1 worker. Keeps the normalized raw frame and hands it to the main
-     * thread, which waits ~380 ms before firing the second shutter while isCapturing stays locked.
-     */
-    private void processBlindBurstFirst(ImageProxy image, boolean mirrorHorizontally, boolean intoRoll,
-                                        long captureTimeMillis, ResolutionPreset capturePreset,
-                                        int focalLengthMm, int captureToken) {
-        final Bitmap firstRaw;
-        try {
-            firstRaw = decodeNormalizedExposure(image, mirrorHorizontally, capturePreset);
-        } catch (RuntimeException error) {
-            Log.e(TAG, "Unable to develop BLIND double-burst frame 1", error);
-            postCaptureError(R.string.capture_failed, captureToken);
-            return;
-        }
-        runOnUiThread(() -> armBlindSecondBurst(firstRaw, mirrorHorizontally, intoRoll,
-                captureTimeMillis, capturePreset, focalLengthMm, captureToken));
-    }
-
-    private void armBlindSecondBurst(Bitmap firstRaw, boolean mirrorHorizontally, boolean intoRoll,
-                                     long captureTimeMillis, ResolutionPreset capturePreset,
-                                     int focalLengthMm, int captureToken) {
-        if (isDestroyed() || !isCapturing) {
-            recycleBitmap(firstRaw);
-            if (!isDestroyed()) {
-                releaseCaptureLock(captureToken);
-            }
-            return;
-        }
-        final ImageCapture capture = imageCapture;
-        if (capture == null || !cameraBound) {
-            recycleBitmap(firstRaw);
-            finishCaptureWithError(R.string.camera_unavailable, captureToken);
-            return;
-        }
-        burstIntermediateRaw = firstRaw;
-        final Runnable secondShot = () -> {
-            burstSecondShotRunnable = null;
-            final Bitmap ownedFirstRaw = burstIntermediateRaw;
-            burstIntermediateRaw = null;
-            if (ownedFirstRaw == null) {
-                return;
-            }
-            if (isDestroyed() || !isCapturing) {
-                recycleBitmap(ownedFirstRaw);
-                return;
-            }
-            // Second curtain: shutter sound #2 and a slightly softer flash, still locked.
-            playShutterFeedback(SECOND_BURST_FLASH_ALPHA);
-            try {
-                capture.takePicture(ContextCompat.getMainExecutor(MainActivity.this),
-                        new ImageCapture.OnImageCapturedCallback() {
-                            @Override
-                            public void onCaptureSuccess(@NonNull ImageProxy image) {
-                                releaseCaptureLock(captureToken);
-                                if (!enqueueImageProcessing(image, () -> processBlindBurstSecond(
-                                        image, ownedFirstRaw, mirrorHorizontally, intoRoll,
-                                        captureTimeMillis, capturePreset, focalLengthMm,
-                                        captureToken))) {
-                                    recycleBitmap(ownedFirstRaw);
-                                    finishCaptureWithError(
-                                            R.string.processing_failed, captureToken);
-                                }
-                            }
-
-                            @Override
-                            public void onError(@NonNull ImageCaptureException exception) {
-                                recycleBitmap(ownedFirstRaw);
-                                Log.e(TAG, "BLIND double-burst frame 2 failed", exception);
-                                finishCaptureWithError(R.string.capture_failed, captureToken);
-                            }
-                        });
-            } catch (RuntimeException error) {
-                recycleBitmap(ownedFirstRaw);
-                Log.e(TAG, "Unable to start BLIND double-burst frame 2", error);
-                finishCaptureWithError(R.string.capture_failed, captureToken);
-            }
-        };
-        burstSecondShotRunnable = secondShot;
-        mainHandler.postDelayed(secondShot, BLIND_DOUBLE_BURST_DELAY_MS);
-    }
-
-    private void processBlindBurstSecond(ImageProxy image, Bitmap firstRaw,
-                                         boolean mirrorHorizontally, boolean intoRoll,
-                                         long captureTimeMillis, ResolutionPreset capturePreset,
-                                         int focalLengthMm, int captureToken) {
-        Bitmap secondRaw = null;
-        Bitmap processed = null;
-        Bitmap nextThumbnail = null;
-        try {
-            try {
-                secondRaw = decodeNormalizedExposure(image, mirrorHorizontally, capturePreset);
-            } catch (RuntimeException error) {
-                Log.e(TAG, "Unable to convert BLIND double-burst frame 2", error);
-                postCaptureError(R.string.capture_failed, captureToken);
-                return;
-            }
-            try {
-                processed = filmProcessor.processDoubleExposure(firstRaw, secondRaw, true);
-                nextThumbnail = saveProcessedBitmap(processed, FilmStyle.HOLGA_2X,
-                        intoRoll, captureTimeMillis, focalLengthMm);
-            } catch (IOException error) {
-                Log.e(TAG, "Unable to save BLIND double-burst photo", error);
-                postCaptureError(R.string.save_failed, captureToken);
-                return;
-            } catch (RuntimeException error) {
-                Log.e(TAG, "Unable to blend BLIND double-burst photo", error);
-                postCaptureError(R.string.processing_failed, captureToken);
-                return;
-            }
-            if (intoRoll) {
-                final int updatedCount = rollStore.count();
-                runOnUiThread(() -> onRollFrameSaved(updatedCount));
-            } else {
-                final Bitmap thumbnail = nextThumbnail;
-                nextThumbnail = null;
-                runOnUiThread(() -> onPhotoSaved(thumbnail, FilmStyle.HOLGA_2X));
-            }
-        } finally {
-            recycleBitmap(nextThumbnail);
-            recycleBitmap(processed);
-            recycleBitmap(secondRaw);
-            recycleBitmap(firstRaw);
         }
     }
 
@@ -2285,8 +2094,10 @@ public class MainActivity extends AppCompatActivity {
         chamberManager.setChamber(chamberIndex);
         chamberManager.markCurrentSpent();
         revolverView.markChamberSpent(chamberIndex);
-        chamberManager.advance();
-        revolverView.advanceOneChamber();
+        chamberManager.advanceAfterShot(drumLocked);
+        if (!drumLocked) {
+            revolverView.advanceOneChamber();
+        }
         releaseCaptureLock(captureToken);
     }
 
@@ -2368,7 +2179,7 @@ public class MainActivity extends AppCompatActivity {
         rollMode = !rollMode;
         statePrefs.edit().putBoolean(KEY_ROLL_MODE, rollMode).apply();
         if (rollMode) {
-            // Entering blind mode must never leave a previously revealed style on screen.
+            // Entering Film 12 mode must never leave a previously revealed style on screen.
             hideStyleBadgeImmediately();
         }
         rollCount = rollStore.count();
@@ -2494,13 +2305,6 @@ public class MainActivity extends AppCompatActivity {
         captureGeneration++;
         releaseScreenFlashForBackground();
         hideEvStepper();
-        if (burstSecondShotRunnable != null) {
-            mainHandler.removeCallbacks(burstSecondShotRunnable);
-            burstSecondShotRunnable = null;
-        }
-        Bitmap burstRaw = burstIntermediateRaw;
-        burstIntermediateRaw = null;
-        recycleBitmap(burstRaw);
         cancelPendingDoubleExposure();
         if (guideDialog != null) {
             guideDialog.setOnDismissListener(null);

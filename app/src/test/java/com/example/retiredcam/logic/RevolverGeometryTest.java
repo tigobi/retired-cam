@@ -20,15 +20,11 @@ public class RevolverGeometryTest {
     }
 
     @Test
-    public void liveAndBlindPrimersUseDistinctAuthenticProportions() {
+    public void primersUseAuthenticLiveProportion() {
         float chamberRadius = 41.4f;
-        float live = RevolverGeometry.primerRadius(chamberRadius, true);
-        float blind = RevolverGeometry.primerRadius(chamberRadius, false);
-        assertEquals(chamberRadius * 0.48f, live, EPS);
-        assertEquals(chamberRadius * 0.33f, blind, EPS);
-        assertTrue("BLIND primer must be visibly smaller than LIVE", blind < live);
+        float primer = RevolverGeometry.primerRadius(chamberRadius);
+        assertEquals(chamberRadius * 0.48f, primer, EPS);
         assertEquals(RevolverGeometry.PRIMER_LIVE_RADIUS_RATIO, 0.48f, EPS);
-        assertEquals(RevolverGeometry.PRIMER_BLIND_RADIUS_RATIO, 0.33f, EPS);
     }
 
     @Test
@@ -50,9 +46,8 @@ public class RevolverGeometryTest {
 
     @Test
     public void rejectsInvalidRadii() {
-        assertThrows(IllegalArgumentException.class, () -> RevolverGeometry.primerRadius(0f, true));
-        assertThrows(IllegalArgumentException.class,
-                () -> RevolverGeometry.primerRadius(-1f, false));
+        assertThrows(IllegalArgumentException.class, () -> RevolverGeometry.primerRadius(0f));
+        assertThrows(IllegalArgumentException.class, () -> RevolverGeometry.primerRadius(-1f));
         assertThrows(IllegalArgumentException.class, () -> RevolverGeometry.fluteValleyRadius(0f));
         assertThrows(IllegalArgumentException.class, () -> RevolverGeometry.fluteDepth(-5f));
     }

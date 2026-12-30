@@ -5,34 +5,29 @@ import java.util.Objects;
 /**
  * Pure session state for the HOLGA_2X double-exposure camera.
  *
- * <p>LIVE uses a true two-tap sequence: the first exposure is retained in memory and the next tap
- * commits the pair. BLIND always uses an automatic rapid double-burst because the user cannot see
- * that the 2x style is armed. All state is process-session only and cleared on cancellation.</p>
+ * <p>A true two-tap sequence: the first exposure is retained in memory and the next tap commits
+ * the pair. All state is process-session only and cleared on cancellation.</p>
  */
 public final class DoubleExposureState {
 
     public enum Plan {
         SINGLE,
         LIVE_FIRST,
-        LIVE_SECOND,
-        BLIND_BURST
+        LIVE_SECOND
     }
 
     private boolean pendingFirstExposure;
 
-    public Plan planFor(boolean liveMode, FilmStyle style) {
+    public Plan planFor(FilmStyle style) {
         Objects.requireNonNull(style, "style");
         if (!style.isDoubleExposure()) {
             return Plan.SINGLE;
-        }
-        if (!liveMode) {
-            return Plan.BLIND_BURST;
         }
         return pendingFirstExposure ? Plan.LIVE_SECOND : Plan.LIVE_FIRST;
     }
 
     /**
-     * Records that LIVE exposure 1 is held in memory. Returns false if one is already pending.
+     * Records that exposure 1 is held in memory. Returns false if one is already pending.
      */
     public boolean markFirstExposureCaptured() {
         if (pendingFirstExposure) {
@@ -47,7 +42,7 @@ public final class DoubleExposureState {
     }
 
     /**
-     * Clears the pending LIVE exposure. Returns true when an armed first exposure was discarded.
+     * Clears the pending first exposure. Returns true when an armed exposure was discarded.
      */
     public boolean clear() {
         boolean hadPending = pendingFirstExposure;

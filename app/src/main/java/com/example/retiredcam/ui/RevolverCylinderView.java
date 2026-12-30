@@ -73,9 +73,6 @@ public class RevolverCylinderView extends View {
     private static final int COLOR_EXTRACTOR_GROOVE = 0xFF40372A;
     private static final int COLOR_PRIMER_FILL_LIVE = 0xFF1E1C19;
     private static final int COLOR_PRIMER_STROKE_LIVE = 0xFF8A7957;
-    private static final int COLOR_PRIMER_FILL_BLIND = 0xFF5C503B;
-    private static final int COLOR_PRIMER_STROKE_BLIND = 0xFF332C21;
-    private static final int COLOR_DENT = 0xFF0D0D0F;
     private static final int COLOR_ACTIVE_PRESSED_FILL = 0xFF2A1810;
     private static final int COLOR_ACCENT = 0xFFFF6B00;
     private static final int COLOR_LABEL_LIVE_ACTIVE = 0xFFECE6D8;
@@ -106,7 +103,6 @@ public class RevolverCylinderView extends View {
     private int lastNotifiedChamber = 0;
 
     private boolean shutterEnabled;
-    private boolean liveMode = true;
     private boolean topChamberPressed;
     private float topChamberPressProgress;
     private ValueAnimator topChamberPressAnimator;
@@ -132,10 +128,8 @@ public class RevolverCylinderView extends View {
     private float chamberRadius;
     private float caseRimRadius;
     private float extractorGrooveRadius;
-    private float livePrimerRadius;
-    private float blindPrimerRadius;
+    private float primerRadius;
     private float innerPrimerRadius;
-    private float blindDentRadius;
     private float activeRingRadius;
     private float topFireHitRadius;
     private float extractorStarOuterRadius;
@@ -175,7 +169,6 @@ public class RevolverCylinderView extends View {
     private final Paint extractorGroovePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint primerFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint primerStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint dentPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint activeRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint topTickPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -261,8 +254,6 @@ public class RevolverCylinderView extends View {
         primerStrokePaint.setStyle(Paint.Style.STROKE);
         primerStrokePaint.setStrokeWidth(Math.max(1f, density));
         primerStrokePaint.setColor(COLOR_PRIMER_STROKE_LIVE);
-        dentPaint.setStyle(Paint.Style.FILL);
-        dentPaint.setColor(COLOR_DENT);
         activeRingPaint.setStyle(Paint.Style.STROKE);
         activeRingPaint.setStrokeWidth(2f * density);
         activeRingPaint.setColor(COLOR_ACCENT);
@@ -290,23 +281,6 @@ public class RevolverCylinderView extends View {
         }
         fitChamberLabelSizes();
         invalidate();
-    }
-
-    public void setLiveMode(boolean live) {
-        if (liveMode != live) {
-            liveMode = live;
-            invalidate();
-        }
-    }
-
-    public boolean toggleLiveMode() {
-        liveMode = !liveMode;
-        invalidate();
-        return liveMode;
-    }
-
-    public boolean isLiveMode() {
-        return liveMode;
     }
 
     public void markChamberSpent(int chamberIndex) {
@@ -381,8 +355,7 @@ public class RevolverCylinderView extends View {
     }
 
     /**
-     * Animates clockwise by the requested number of chambers. LIVE fires use +1; BLIND fires use
-     * the randomized 2-5 chamber jump so multiple detent ticks are seen and heard.
+     * Animates clockwise by the requested number of chambers with crisp detent ticks.
      */
     public void advanceByChambers(int chambers) {
         if (chambers <= 0) {
@@ -452,10 +425,8 @@ public class RevolverCylinderView extends View {
         chamberRadius = radius * RevolverGeometry.CHAMBER_RADIUS_TO_DRUM_RATIO;
         caseRimRadius = chamberRadius * RevolverGeometry.CASE_RIM_TO_CHAMBER_RATIO;
         extractorGrooveRadius = caseRimRadius * RevolverGeometry.EXTRACTOR_GROOVE_TO_RIM_RATIO;
-        livePrimerRadius = RevolverGeometry.primerRadius(chamberRadius, true);
-        blindPrimerRadius = RevolverGeometry.primerRadius(chamberRadius, false);
-        innerPrimerRadius = Math.max(0f, livePrimerRadius - primerStrokePaint.getStrokeWidth());
-        blindDentRadius = blindPrimerRadius * RevolverGeometry.DENT_TO_BLIND_PRIMER_RATIO;
+        primerRadius = RevolverGeometry.primerRadius(chamberRadius);
+        innerPrimerRadius = Math.max(0f, primerRadius - primerStrokePaint.getStrokeWidth());
         activeRingRadius = chamberRadius + 2.6f * density;
         topFireHitRadius = activeRingRadius + activeRingPaint.getStrokeWidth() * 0.5f + 2f * density;
         extractorStarOuterRadius = radius * RevolverGeometry.STAR_OUTER_TO_DRUM_RATIO;
@@ -621,7 +592,7 @@ public class RevolverCylinderView extends View {
         canvas.drawCircle(0f, 0f, chamberRadius - boreStrokePaint.getStrokeWidth() * 0.5f,
                 boreStrokePaint);
 
-        // Flat cartridge head: muted matte brass, extractor groove and a mode-specific primer.
+        // Flat cartridge head: muted matte brass, extractor groove and a clean primer disc.
         if (spent) {
             brassPaint.setColor(COLOR_BRASS_FIRED);
         } else if (active) {
@@ -631,42 +602,29 @@ public class RevolverCylinderView extends View {
         }
         canvas.drawCircle(0f, 0f, caseRimRadius, brassPaint);
         canvas.drawCircle(0f, 0f, extractorGrooveRadius, extractorGroovePaint);
-        float primerRadius = liveMode ? livePrimerRadius : blindPrimerRadius;
-        if (liveMode) {
-            primerFillPaint.setColor(COLOR_PRIMER_FILL_LIVE);
-            primerStrokePaint.setColor(COLOR_PRIMER_STROKE_LIVE);
-        } else {
-            primerFillPaint.setColor(COLOR_PRIMER_FILL_BLIND);
-            primerStrokePaint.setColor(COLOR_PRIMER_STROKE_BLIND);
-        }
+        primerFillPaint.setColor(COLOR_PRIMER_FILL_LIVE);
+        primerStrokePaint.setColor(COLOR_PRIMER_STROKE_LIVE);
         canvas.drawCircle(0f, 0f, primerRadius, primerFillPaint);
         canvas.drawCircle(0f, 0f, primerRadius - primerStrokePaint.getStrokeWidth() * 0.5f,
                 primerStrokePaint);
-
-        if (!liveMode && spent) {
-            // BLIND mode shows the complete physical cartridge head and dark firing-pin dent.
-            canvas.drawCircle(0f, 0f, blindDentRadius, dentPaint);
-        }
 
         if (active) {
             canvas.drawCircle(0f, 0f, activeRingRadius, activeRingPaint);
         }
 
-        if (liveMode) {
-            // Counter-rotate around the chamber centre so mode codes stay perfectly upright.
-            canvas.save();
-            canvas.rotate(RevolverPhysics.uprightLabelRotationDeg(drawAngle));
-            FilmStyle style = chamberStyles[index];
-            if (style != null) {
-                labelPaint.setColor(active ? COLOR_LABEL_LIVE_ACTIVE : COLOR_LABEL_LIVE_INACTIVE);
-                labelPaint.setTextSize(labelTextSizeByChamber[index]);
-                canvas.drawText(style.getDialLabel(), 0f, labelCenteredBaseline, labelPaint);
-                if (spent) {
-                    canvas.drawCircle(0f, indicatorDotY, indicatorDotRadius, indicatorDotPaint);
-                }
+        // Counter-rotate around the chamber centre so camera codes stay perfectly upright.
+        canvas.save();
+        canvas.rotate(RevolverPhysics.uprightLabelRotationDeg(drawAngle));
+        FilmStyle style = chamberStyles[index];
+        if (style != null) {
+            labelPaint.setColor(active ? COLOR_LABEL_LIVE_ACTIVE : COLOR_LABEL_LIVE_INACTIVE);
+            labelPaint.setTextSize(labelTextSizeByChamber[index]);
+            canvas.drawText(style.getDialLabel(), 0f, labelCenteredBaseline, labelPaint);
+            if (spent) {
+                canvas.drawCircle(0f, indicatorDotY, indicatorDotRadius, indicatorDotPaint);
             }
-            canvas.restore();
         }
+        canvas.restore();
         canvas.restore();
     }
 
