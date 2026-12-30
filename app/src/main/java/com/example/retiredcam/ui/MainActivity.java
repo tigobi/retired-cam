@@ -103,15 +103,18 @@ public class MainActivity extends AppCompatActivity {
     private static final long BADGE_VISIBLE_MS = 1500L;
     private static final long BADGE_FADE_OUT_MS = 180L;
     private static final long BLIND_DOUBLE_BURST_DELAY_MS = 380L;
+    private static final long EV_STEPPER_COLLAPSE_DELAY_MS = 2500L;
     private static final float DOUBLE_GHOST_ALPHA = 0.42f;
     private static final float SECOND_BURST_FLASH_ALPHA = 0.58f;
     private static final float[] ZOOM_RATIOS = {1.0f, 1.5f, 2.0f};
     private static final String STATE_PREFS = ResolutionPreset.PREFS_NAME;
     private static final String KEY_FRAME_COUNTER = "frame_counter";
     private static final String KEY_ROLL_MODE = "roll_mode";
+    private static final String KEY_HAS_FIRED_SHOT = "has_fired_shot";
     private static final String KEY_HAS_SEEN_GUIDE = "has_seen_guide";
     private static final String KEY_GUIDE_REOPEN_PENDING = "guide_reopen_pending";
     private static final float HERO_VISIBLE_FRACTION = 0.55f;
+    private static final float HERO_BOTTOM_INSET_CLEARANCE_DP = 4f;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Random random = new Random();
@@ -132,16 +135,16 @@ public class MainActivity extends AppCompatActivity {
     private TextView hudExposure;
     private TextView hudZoom;
     private TextView firePromptText;
-    private TextView evMinusButton;
-    private TextView evPlusButton;
-    private TextView zoomButton;
+    private TextView fireArrow;
+    private View evStepper;
+    private TextView evStepMinus;
+    private TextView evStepPlus;
     private TextView modeToggleButton;
     private TextView developButton;
     private TextView rollCounterBadge;
     private TextView blindModeLabel;
     private TextView liveModeLabel;
     private View liveModeToggle;
-    private View liveIndicatorDot;
     private View shoulderReloadButton;
     private ImageView doubleExposureGhost;
     private PreviewVignetteView previewVignette;
@@ -149,6 +152,7 @@ public class MainActivity extends AppCompatActivity {
     private RevolverCylinderView revolverView;
 
     private final Paint previewFilterPaint = new Paint();
+    private final Runnable evStepperCollapseRunnable = this::hideEvStepper;
     private final ColorFilter[] previewFilters = new ColorFilter[FilmStyle.values().length];
     private final DoubleExposureState doubleExposureState = new DoubleExposureState();
     private boolean liveMode = true;
@@ -163,6 +167,8 @@ public class MainActivity extends AppCompatActivity {
     private int frameCounter;
     private int rollCount;
     private boolean rollMode;
+    private boolean hasFiredShot;
+    private int heroBottomInsetPx;
     private boolean rollExportInProgress;
     private SoundHelper soundHelper;
     private FilmProcessor filmProcessor;
@@ -219,6 +225,7 @@ public class MainActivity extends AppCompatActivity {
         statePrefs = getSharedPreferences(STATE_PREFS, MODE_PRIVATE);
         rollStore = new RollStore(this);
         frameCounter = statePrefs.getInt(KEY_FRAME_COUNTER, 0);
+        hasFiredShot = statePrefs.getBoolean(KEY_HAS_FIRED_SHOT, frameCounter > 0);
         rollMode = statePrefs.getBoolean(KEY_ROLL_MODE, false);
         rollCount = rollStore.count();
         resolutionPreset = ResolutionPreset.fromStoredName(
@@ -228,6 +235,7 @@ public class MainActivity extends AppCompatActivity {
         updateExposureUi();
         updateZoomUi();
         updateModeUi();
+        updateFirePrompt();
         soundHelper = new SoundHelper();
         // v2.6 double exposure is session-only; remove any orphaned legacy disk cache first.
         FilmProcessor.deleteLegacyCache(getCacheDir());
@@ -294,6 +302,12 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        hideEvStepper();
+    }
+
+    @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int keyCode = event.getKeyCode();
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
@@ -321,17 +335,17 @@ public class MainActivity extends AppCompatActivity {
         doubleExposureGhost = findViewById(R.id.doubleExposureGhost);
         previewVignette = findViewById(R.id.previewVignette);
         liveModeToggle = findViewById(R.id.liveModeToggle);
-        liveIndicatorDot = findViewById(R.id.liveIndicatorDot);
         blindModeLabel = findViewById(R.id.blindModeLabel);
         liveModeLabel = findViewById(R.id.liveModeLabel);
         shoulderReloadButton = findViewById(R.id.shoulderReloadButton);
         hudFrameCounter = findViewById(R.id.hudFrameCounter);
         hudExposure = findViewById(R.id.hudExposure);
         hudZoom = findViewById(R.id.hudZoom);
+        evStepper = findViewById(R.id.evStepper);
+        evStepMinus = findViewById(R.id.evStepMinus);
+        evStepPlus = findViewById(R.id.evStepPlus);
         firePromptText = findViewById(R.id.firePromptText);
-        evMinusButton = findViewById(R.id.evMinusButton);
-        evPlusButton = findViewById(R.id.evPlusButton);
-        zoomButton = findViewById(R.id.zoomButton);
+        fireArrow = findViewById(R.id.fireArrow);
         modeToggleButton = findViewById(R.id.modeToggleButton);
         developButton = findViewById(R.id.developButton);
         rollCounterBadge = findViewById(R.id.rollCounterBadge);
@@ -341,10 +355,14 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void applySystemBarInsets() {
+        final int bottomClearancePx = Math.round(HERO_BOTTOM_INSET_CLEARANCE_DP
+                * getResources().getDisplayMetrics().density);
         ViewCompat.setOnApplyWindowInsetsListener(rootView, (view, windowInsets) -> {
             Insets bars = windowInsets.getInsets(
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            view.setPadding(bars.left, bars.top, bars.right, 0);
+            heroBottomInsetPx = bars.bottom + bottomClearancePx;
+            updateHeroCylinderLayout(revolverView.getWidth());
             return windowInsets;
         });
     }
@@ -360,9 +378,10 @@ public class MainActivity extends AppCompatActivity {
         shoulderReloadButton.setOnClickListener(v -> requestReload());
         thumbnailButton.setOnClickListener(v -> openGallery());
         permissionAction.setOnClickListener(v -> onPermissionActionClicked());
-        evMinusButton.setOnClickListener(v -> adjustExposure(-1));
-        evPlusButton.setOnClickListener(v -> adjustExposure(1));
-        zoomButton.setOnClickListener(v -> cycleZoom());
+        hudExposure.setOnClickListener(v -> toggleEvStepper());
+        hudZoom.setOnClickListener(v -> cycleZoom());
+        evStepMinus.setOnClickListener(v -> adjustExposure(-1));
+        evStepPlus.setOnClickListener(v -> adjustExposure(1));
         focusReticleView.setOnFocusTapListener(this::handleTapToFocus);
         modeToggleButton.setOnClickListener(v -> toggleShootingMode());
         developButton.setOnClickListener(v -> developRoll(false));
@@ -385,6 +404,7 @@ public class MainActivity extends AppCompatActivity {
                 cancelPendingDoubleExposure();
                 chamberManager.setChamber(chamberIndex);
                 updateLivePreview();
+                updateFirePrompt();
             }
 
             @Override
@@ -406,25 +426,36 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void configureHeroCylinderLayout() {
-        final View heroGuide = findViewById(R.id.heroGuide);
         revolverView.addOnLayoutChangeListener((view, left, top, right, bottom,
-                                                 oldLeft, oldTop, oldRight, oldBottom) -> {
-            int width = right - left;
-            if (width <= 0) {
-                return;
-            }
-            float translationY = width * (1f - HERO_VISIBLE_FRACTION);
-            if (Math.abs(view.getTranslationY() - translationY) > 0.5f) {
-                view.setTranslationY(translationY);
-            }
-            int guideEnd = Math.round(width * HERO_VISIBLE_FRACTION);
-            ConstraintLayout.LayoutParams params =
-                    (ConstraintLayout.LayoutParams) heroGuide.getLayoutParams();
-            if (params.guideEnd != guideEnd) {
-                params.guideEnd = guideEnd;
-                heroGuide.setLayoutParams(params);
-            }
-        });
+                                                 oldLeft, oldTop, oldRight, oldBottom) ->
+                updateHeroCylinderLayout(right - left));
+    }
+
+    private void updateHeroCylinderLayout(int width) {
+        if (width <= 0 || revolverView == null) {
+            return;
+        }
+        ConstraintLayout.LayoutParams revolverParams =
+                (ConstraintLayout.LayoutParams) revolverView.getLayoutParams();
+        if (revolverParams.bottomMargin != heroBottomInsetPx) {
+            revolverParams.bottomMargin = heroBottomInsetPx;
+            revolverView.setLayoutParams(revolverParams);
+        }
+        float translationY = width * (1f - HERO_VISIBLE_FRACTION);
+        if (Math.abs(revolverView.getTranslationY() - translationY) > 0.5f) {
+            revolverView.setTranslationY(translationY);
+        }
+        View heroGuide = findViewById(R.id.heroGuide);
+        if (heroGuide == null) {
+            return;
+        }
+        int guideEnd = Math.round(width * HERO_VISIBLE_FRACTION) + heroBottomInsetPx;
+        ConstraintLayout.LayoutParams guideParams =
+                (ConstraintLayout.LayoutParams) heroGuide.getLayoutParams();
+        if (guideParams.guideEnd != guideEnd) {
+            guideParams.guideEnd = guideEnd;
+            heroGuide.setLayoutParams(guideParams);
+        }
     }
 
     private void toggleLiveMode() {
@@ -432,21 +463,25 @@ public class MainActivity extends AppCompatActivity {
         liveMode = revolverView.toggleLiveMode();
         updateLiveModeUi();
         updateLivePreview();
+        updateFirePrompt();
     }
 
     private void updateLiveModeUi() {
-        liveIndicatorDot.setAlpha(liveMode ? 1f : 0.25f);
-        blindModeLabel.setTextColor(getColor(liveMode ? R.color.mode_inactive : R.color.accent));
-        liveModeLabel.setTextColor(getColor(liveMode ? R.color.accent : R.color.mode_inactive));
+        int activeColor = getColor(R.color.fg);
+        int inactiveColor = getColor(R.color.mode_inactive);
+        blindModeLabel.setTextColor(liveMode ? inactiveColor : activeColor);
+        liveModeLabel.setTextColor(liveMode ? activeColor : inactiveColor);
+        blindModeLabel.setBackgroundResource(liveMode ? 0 : R.drawable.bg_segment_active);
+        liveModeLabel.setBackgroundResource(liveMode ? R.drawable.bg_segment_active : 0);
+        blindModeLabel.setSelected(!liveMode);
+        liveModeLabel.setSelected(liveMode);
     }
 
     private void updateResolutionUi() {
         if (hudResolution == null) {
             return;
         }
-        String label = resolutionPreset.getLabel();
-        hudResolution.setText(label);
-        hudResolution.setContentDescription(getString(R.string.cd_resolution_format, label));
+        hudResolution.setText(resolutionPreset.getLabel());
     }
 
     private void cycleResolutionPreset() {
@@ -656,19 +691,48 @@ public class MainActivity extends AppCompatActivity {
         doubleExposureGhost.setAlpha(DOUBLE_GHOST_ALPHA);
     }
 
-    private void armDoubleExposureFirePrompt() {
-        if (firePromptText == null) {
+    private void updateFirePrompt() {
+        if (firePromptText == null || fireArrow == null) {
             return;
         }
-        firePromptText.setText(R.string.fire_prompt_double_half);
-        if (firePromptPulseAnimator == null) {
-            firePromptPulseAnimator = ObjectAnimator.ofFloat(firePromptText, View.ALPHA, 1f, 0.58f);
-            firePromptPulseAnimator.setDuration(520L);
-            firePromptPulseAnimator.setRepeatCount(ValueAnimator.INFINITE);
-            firePromptPulseAnimator.setRepeatMode(ValueAnimator.REVERSE);
-            firePromptPulseAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
-            firePromptPulseAnimator.start();
+        if (doubleExposureState.hasPendingFirstExposure()) {
+            firePromptText.setText(R.string.fire_prompt_double_half);
+            fireArrow.setVisibility(View.VISIBLE);
+            startDoubleExposureFirePromptPulse();
+            return;
         }
+        stopDoubleExposureFirePromptPulse();
+        if (!hasFiredShot) {
+            firePromptText.setText(R.string.fire_prompt);
+            fireArrow.setVisibility(View.VISIBLE);
+            return;
+        }
+        fireArrow.setVisibility(View.GONE);
+        if (!liveMode) {
+            firePromptText.setText(R.string.fire_preset_blind);
+            return;
+        }
+        FilmStyle style = chamberManager.getCurrentStyle();
+        int presetRes = style == FilmStyle.DOUBLE_EXPOSURE
+                ? R.string.fire_preset_double
+                : StyleResources.labelRes(style);
+        firePromptText.setText(presetRes);
+    }
+
+    private void startDoubleExposureFirePromptPulse() {
+        if (firePromptPulseAnimator != null) {
+            return;
+        }
+        firePromptPulseAnimator = ObjectAnimator.ofFloat(firePromptText, View.ALPHA, 1f, 0.58f);
+        firePromptPulseAnimator.setDuration(520L);
+        firePromptPulseAnimator.setRepeatCount(ValueAnimator.INFINITE);
+        firePromptPulseAnimator.setRepeatMode(ValueAnimator.REVERSE);
+        firePromptPulseAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
+        firePromptPulseAnimator.start();
+    }
+
+    private void armDoubleExposureFirePrompt() {
+        updateFirePrompt();
     }
 
     private void stopDoubleExposureFirePromptPulse() {
@@ -682,10 +746,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void restoreNormalFirePrompt() {
-        stopDoubleExposureFirePromptPulse();
-        if (firePromptText != null) {
-            firePromptText.setText(R.string.fire_prompt);
-        }
+        updateFirePrompt();
     }
 
     /**
@@ -828,6 +889,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void clearCameraReferences() {
+        hideEvStepper();
         if (zoomStateLiveData != null) {
             zoomStateLiveData.removeObservers(this);
             zoomStateLiveData = null;
@@ -951,6 +1013,32 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void toggleEvStepper() {
+        if (evStepper.getVisibility() == View.VISIBLE) {
+            hideEvStepper();
+            return;
+        }
+        if (cameraControl == null || !exposureSupported || exposureRange == null) {
+            Toast.makeText(this, R.string.exposure_unavailable, Toast.LENGTH_SHORT).show();
+            updateExposureUi();
+            return;
+        }
+        evStepper.setVisibility(View.VISIBLE);
+        scheduleEvStepperCollapse();
+    }
+
+    private void scheduleEvStepperCollapse() {
+        mainHandler.removeCallbacks(evStepperCollapseRunnable);
+        mainHandler.postDelayed(evStepperCollapseRunnable, EV_STEPPER_COLLAPSE_DELAY_MS);
+    }
+
+    private void hideEvStepper() {
+        mainHandler.removeCallbacks(evStepperCollapseRunnable);
+        if (evStepper != null) {
+            evStepper.setVisibility(View.GONE);
+        }
+    }
+
     private void adjustExposure(int delta) {
         if (cameraControl == null || !exposureSupported || exposureRange == null) {
             Toast.makeText(this, R.string.exposure_unavailable, Toast.LENGTH_SHORT).show();
@@ -968,6 +1056,9 @@ public class MainActivity extends AppCompatActivity {
             Log.w(TAG, "Unable to set exposure compensation", error);
         }
         updateExposureUi();
+        if (evStepper.getVisibility() == View.VISIBLE) {
+            scheduleEvStepperCollapse();
+        }
     }
 
     private ZoomState currentZoomState() {
@@ -1046,33 +1137,43 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void updateFrameHud() {
-        hudFrameCounter.setText(getString(R.string.hud_frame_format, frameCounter));
+        if (hudFrameCounter == null) {
+            return;
+        }
+        if (rollMode) {
+            hudFrameCounter.setText(getString(
+                    R.string.hud_frame_roll_format, rollCount, RollStore.ROLL_CAPACITY));
+            hudFrameCounter.setTextColor(getColor(R.color.accent));
+        } else {
+            hudFrameCounter.setText(getString(R.string.hud_frame_format, frameCounter));
+            hudFrameCounter.setTextColor(getColor(R.color.fg));
+        }
     }
 
     private void updateExposureUi() {
         if (!exposureSupported || exposureRange == null) {
             hudExposure.setText(R.string.hud_ev_unsupported);
-            evMinusButton.setEnabled(false);
-            evPlusButton.setEnabled(false);
-            evMinusButton.setAlpha(0.35f);
-            evPlusButton.setAlpha(0.35f);
+            hideEvStepper();
+            evStepMinus.setEnabled(false);
+            evStepPlus.setEnabled(false);
+            evStepMinus.setAlpha(0.35f);
+            evStepPlus.setAlpha(0.35f);
             return;
         }
         hudExposure.setText(getString(R.string.hud_ev_format, exposureIndex * exposureStep));
         boolean canDecrease = exposureIndex > exposureRange.getLower();
         boolean canIncrease = exposureIndex < exposureRange.getUpper();
-        evMinusButton.setEnabled(canDecrease);
-        evPlusButton.setEnabled(canIncrease);
-        evMinusButton.setAlpha(canDecrease ? 1f : 0.35f);
-        evPlusButton.setAlpha(canIncrease ? 1f : 0.35f);
+        evStepMinus.setEnabled(canDecrease);
+        evStepPlus.setEnabled(canIncrease);
+        evStepMinus.setAlpha(canDecrease ? 1f : 0.35f);
+        evStepPlus.setAlpha(canIncrease ? 1f : 0.35f);
     }
 
     private void updateZoomUi() {
         hudZoom.setText(getString(R.string.hud_zoom_format, currentZoomRatio));
         boolean available = cameraControl != null && isZoomSupported(currentZoomState());
         // Keep the control clickable so an unsupported lens can explain itself with a toast.
-        zoomButton.setEnabled(true);
-        zoomButton.setAlpha(available ? 1f : 0.35f);
+        hudZoom.setAlpha(available ? 1f : 0.35f);
     }
 
     @SuppressWarnings("deprecation")
@@ -1701,6 +1802,7 @@ public class MainActivity extends AppCompatActivity {
         frameCounter++;
         statePrefs.edit().putInt(KEY_FRAME_COUNTER, frameCounter).apply();
         updateFrameHud();
+        markFirstShotSaved();
         showStyleBadge(capturedStyle);
     }
 
@@ -1709,6 +1811,16 @@ public class MainActivity extends AppCompatActivity {
         frameCounter++;
         statePrefs.edit().putInt(KEY_FRAME_COUNTER, frameCounter).apply();
         updateFrameHud();
+        markFirstShotSaved();
+    }
+
+    private void markFirstShotSaved() {
+        if (hasFiredShot) {
+            return;
+        }
+        hasFiredShot = true;
+        statePrefs.edit().putBoolean(KEY_HAS_FIRED_SHOT, true).apply();
+        updateFirePrompt();
     }
 
     private void onPhotoSaved(Bitmap newThumbnail, FilmStyle capturedStyle) {
@@ -1865,6 +1977,9 @@ public class MainActivity extends AppCompatActivity {
 
     private void updateModeUi() {
         modeToggleButton.setText(getString(rollMode ? R.string.hud_mode_roll : R.string.hud_mode_instant));
+        modeToggleButton.setBackgroundResource(
+                rollMode ? R.drawable.bg_control_accent : R.drawable.bg_control);
+        modeToggleButton.setTextColor(getColor(rollMode ? R.color.accent : R.color.fg));
 
         boolean busy = isCapturing || rollExportInProgress;
         modeToggleButton.setEnabled(!busy);
@@ -1875,6 +1990,7 @@ public class MainActivity extends AppCompatActivity {
         developButton.setEnabled(canDevelop);
         developButton.setAlpha(canDevelop ? 1f : 0.45f);
 
+        updateFrameHud();
         updateThumbnailDisplay();
     }
 
@@ -1974,6 +2090,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        hideEvStepper();
         if (burstSecondShotRunnable != null) {
             mainHandler.removeCallbacks(burstSecondShotRunnable);
             burstSecondShotRunnable = null;

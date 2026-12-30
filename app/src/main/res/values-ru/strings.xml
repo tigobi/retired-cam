@@ -34,8 +34,9 @@
     <string name="hud_resolution">480P</string>
     <string name="hud_mode_instant">СРАЗУ</string>
     <string name="hud_mode_roll">ПЛЁНКА 12</string>
-    <string name="hud_frame_initial">КАДР 0000</string>
-    <string name="hud_frame_format">КАДР %04d</string>
+    <string name="hud_frame_initial">0000</string>
+    <string name="hud_frame_format">%04d</string>
+    <string name="hud_frame_roll_format" formatted="false">%02d/%02d</string>
     <string name="hud_ev_initial">EV 0.0</string>
     <string name="hud_ev_format">EV %.1f</string>
     <string name="hud_ev_unsupported">EV —</string>
@@ -43,7 +44,13 @@
     <string name="hud_zoom_format">%.1fX</string>
     <string name="ev_decrease">EV-</string>
     <string name="ev_increase">EV+</string>
+    <string name="ev_step_minus">-</string>
+    <string name="ev_step_plus">+</string>
     <string name="zoom_control_label">ЗУМ</string>
+    <string name="cd_hud_exposure">Экспокоррекция</string>
+    <string name="cd_hud_zoom">Переключить зум</string>
+    <string name="cd_hud_resolution">Переключить разрешение</string>
+    <string name="cd_frame_counter">Счётчик кадров</string>
     <string name="cd_ev_decrease">Уменьшить экспозицию</string>
     <string name="cd_ev_increase">Увеличить экспозицию</string>
     <string name="cd_zoom_toggle">Переключить зум</string>
@@ -56,6 +63,8 @@
     <string name="mode_divider">|</string>
     <string name="cd_toggle_live">Переключить съёмку вслепую или с превью фильтров</string>
     <string name="fire_prompt">СНЯТЬ</string>
+    <string name="fire_preset_blind">ВСЛЕПУЮ // ???</string>
+    <string name="fire_preset_double">ДВОЙНАЯ 2×</string>
     <string name="fire_prompt_double_half" tools:ignore="TypographyFractions">2× (1/2)</string>
     <string name="fire_arrow">↓</string>
     <string name="develop_action">ПРОЯВИТЬ</string>
@@ -131,7 +140,7 @@
     <string name="guide_item_3_title">СРАЗУ И ПЛЁНКА 12</string>
     <string name="guide_item_3_body">СРАЗУ сохраняет фото в галерею. ПЛЁНКА 12 копит 12 скрытых кадров, пока не нажмёшь «ПРОЯВИТЬ».</string>
     <string name="guide_item_4_title">РАЗРЕШЕНИЕ И КНОПКИ</string>
-    <string name="guide_item_4_body">Нажми на 480P в видоискателе, чтобы выбрать 480P / 720P / 1080P. Кнопки громкости работают как спуск.</string>
+    <string name="guide_item_4_body">Нажмите на разрешение в верхней панели, чтобы переключить 480P, 720P и 1080P. Кнопки громкости работают как спуск.</string>
     <string name="guide_item_5_title">ЗАРЯД И КОНТАКТ-ЛИСТ</string>
     <string name="guide_item_5_body">ЗАРЯД перемешивает каморы, обновляет гильзы и отменяет незавершённый кадр 2×. В галерее можно собрать контакт-лист на 35 мм.</string>
     <string name="guide_dismiss">ПОНЯТНО</string>

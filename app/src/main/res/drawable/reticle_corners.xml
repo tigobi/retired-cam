@@ -1,13 +1,83 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="120dp"
-    android:height="160dp"
-    android:viewportWidth="120"
-    android:viewportHeight="160">
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#B3F2F2F2"
-        android:strokeLineCap="square"
-        android:strokeLineJoin="miter"
-        android:strokeWidth="1.6"
-        android:pathData="M8,26 L8,8 L26,8 M94,8 L112,8 L112,26 M112,134 L112,152 L94,152 M26,152 L8,152 L8,134" />
-</vector>
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:width="16dp"
+        android:height="1.2dp"
+        android:left="8dp"
+        android:top="8dp"
+        android:gravity="top|start">
+        <shape android:shape="rectangle">
+            <solid android:color="#A6FFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="1.2dp"
+        android:height="16dp"
+        android:left="8dp"
+        android:top="8dp"
+        android:gravity="top|start">
+        <shape android:shape="rectangle">
+            <solid android:color="#A6FFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="16dp"
+        android:height="1.2dp"
+        android:right="8dp"
+        android:top="8dp"
+        android:gravity="top|end">
+        <shape android:shape="rectangle">
+            <solid android:color="#A6FFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="1.2dp"
+        android:height="16dp"
+        android:right="8dp"
+        android:top="8dp"
+        android:gravity="top|end">
+        <shape android:shape="rectangle">
+            <solid android:color="#A6FFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="16dp"
+        android:height="1.2dp"
+        android:left="8dp"
+        android:bottom="8dp"
+        android:gravity="bottom|start">
+        <shape android:shape="rectangle">
+            <solid android:color="#A6FFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="1.2dp"
+        android:height="16dp"
+        android:left="8dp"
+        android:bottom="8dp"
+        android:gravity="bottom|start">
+        <shape android:shape="rectangle">
+            <solid android:color="#A6FFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="16dp"
+        android:height="1.2dp"
+        android:right="8dp"
+        android:bottom="8dp"
+        android:gravity="bottom|end">
+        <shape android:shape="rectangle">
+            <solid android:color="#A6FFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:width="1.2dp"
+        android:height="16dp"
+        android:right="8dp"
+        android:bottom="8dp"
+        android:gravity="bottom|end">
+        <shape android:shape="rectangle">
+            <solid android:color="#A6FFFFFF" />
+        </shape>
+    </item>
+</layer-list>
