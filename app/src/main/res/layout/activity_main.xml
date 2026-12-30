@@ -286,15 +286,6 @@
             android:background="@color/black"
             android:contentDescription="@string/cd_preview" />
 
-        <ImageView
-            android:id="@+id/doubleExposureGhost"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:alpha="0.42"
-            android:importantForAccessibility="no"
-            android:scaleType="centerCrop"
-            android:visibility="gone" />
-
         <com.example.retiredcam.ui.PreviewVignetteView
             android:id="@+id/previewVignette"
             android:layout_width="match_parent"

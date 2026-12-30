@@ -82,9 +82,9 @@ import com.example.retiredcam.audio.SoundHelper;
 import com.example.retiredcam.camera.FilmProcessor;
 import com.example.retiredcam.camera.MediaStoreSaver;
 import com.example.retiredcam.camera.RollStore;
+import com.example.retiredcam.logic.AutoBurstController;
 import com.example.retiredcam.logic.CameraAspectRatio;
 import com.example.retiredcam.logic.ChamberManager;
-import com.example.retiredcam.logic.DoubleExposureState;
 import com.example.retiredcam.logic.FilmStyle;
 import com.example.retiredcam.logic.FlashController;
 import com.example.retiredcam.logic.FocalLengthMapper;
@@ -95,12 +95,13 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Retired Camera activity: permissions, CameraX binding, capture flow and UI orchestration.
@@ -115,7 +116,7 @@ public class MainActivity extends AppCompatActivity {
     private static final long SCREEN_FLASH_FADE_OUT_MS = 120L;
     private static final long SCREEN_FLASH_MIN_TIMEOUT_MS = 800L;
     private static final long SCREEN_FLASH_MAX_TIMEOUT_MS = 3000L;
-    private static final float DOUBLE_GHOST_ALPHA = 0.42f;
+    private static final int MAX_PENDING_CAPTURE_JOBS = 12;
     private static final String STATE_PREFS = ResolutionPreset.PREFS_NAME;
     private static final String KEY_FRAME_COUNTER = "frame_counter";
     private static final String KEY_ROLL_MODE = "roll_mode";
@@ -158,7 +159,6 @@ public class MainActivity extends AppCompatActivity {
     private TextView lockModeLabel;
     private View drumModeToggle;
     private View shoulderReloadButton;
-    private ImageView doubleExposureGhost;
     private PreviewVignetteView previewVignette;
     private AspectMaskView aspectMaskView;
     private FocusReticleView focusReticleView;
@@ -167,7 +167,8 @@ public class MainActivity extends AppCompatActivity {
     private final Paint previewFilterPaint = new Paint();
     private final Runnable evStepperCollapseRunnable = this::hideEvStepper;
     private final ColorFilter[] previewFilters = new ColorFilter[FilmStyle.values().length];
-    private final DoubleExposureState doubleExposureState = new DoubleExposureState();
+    private final AutoBurstController autoBurstController = new AutoBurstController();
+    private final AtomicInteger pendingCaptureJobs = new AtomicInteger();
     private final FlashController flashController = new FlashController();
     private final ImageCapture.ScreenFlash screenFlash = new ImageCapture.ScreenFlash() {
         @Override
@@ -184,9 +185,10 @@ public class MainActivity extends AppCompatActivity {
     private boolean screenFlashPulseActive;
     private Runnable pendingScreenFlashComplete;
     private Runnable pendingScreenFlashSafety;
-    private Bitmap pendingDoubleExposure;
+    private JpegFrame pendingBurstFirstFrame;
+    private CaptureRequest pendingBurstRequest;
+    private Runnable pendingBurstSecondRunnable;
     private ObjectAnimator firePromptPulseAnimator;
-    private volatile int liveDoubleSessionToken;
 
     private SharedPreferences statePrefs;
     private RollStore rollStore;
@@ -199,7 +201,7 @@ public class MainActivity extends AppCompatActivity {
     private boolean rollExportInProgress;
     private SoundHelper soundHelper;
     private FilmProcessor filmProcessor;
-    private ExecutorService processingExecutor;
+    private ThreadPoolExecutor processingExecutor;
     private ActivityResultLauncher<String> cameraPermissionLauncher;
 
     private ProcessCameraProvider cameraProvider;
@@ -271,11 +273,15 @@ public class MainActivity extends AppCompatActivity {
         // v2.6 double exposure is session-only; remove any orphaned legacy disk cache first.
         FilmProcessor.deleteLegacyCache(getCacheDir());
         filmProcessor = new FilmProcessor();
-        processingExecutor = Executors.newSingleThreadExecutor(runnable -> {
-            Thread thread = new Thread(runnable, "RetiredCam-Process");
-            thread.setDaemon(true);
-            return thread;
-        });
+        processingExecutor = new ThreadPoolExecutor(
+                2, 2, 0L, TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(MAX_PENDING_CAPTURE_JOBS),
+                runnable -> {
+                    Thread thread = new Thread(runnable, "RetiredCam-Process");
+                    thread.setDaemon(true);
+                    thread.setPriority(Thread.NORM_PRIORITY - 1);
+                    return thread;
+                });
         updateLivePreview();
 
         cameraPermissionLauncher = registerForActivityResult(
@@ -342,6 +348,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onPause() {
         super.onPause();
         hideEvStepper();
+        cancelPendingAutoBurst();
         releaseScreenFlashForBackground();
     }
 
@@ -378,7 +385,6 @@ public class MainActivity extends AppCompatActivity {
         helpButton = findViewById(R.id.helpButton);
         thumbnailButton = findViewById(R.id.thumbnailButton);
         hudResolution = findViewById(R.id.hudResolution);
-        doubleExposureGhost = findViewById(R.id.doubleExposureGhost);
         previewVignette = findViewById(R.id.previewVignette);
         aspectMaskView = findViewById(R.id.aspectMaskView);
         drumModeToggle = findViewById(R.id.drumModeToggle);
@@ -445,7 +451,7 @@ public class MainActivity extends AppCompatActivity {
 
             @Override
             public void onChamberSelected(int chamberIndex) {
-                cancelPendingDoubleExposure();
+                cancelPendingAutoBurst();
                 chamberManager.setChamber(chamberIndex);
                 updateLivePreview();
                 updateFirePrompt();
@@ -465,7 +471,7 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onCylinderInteractionStarted() {
                 // Immediate cancellation on the first drag/tap toward another chamber.
-                cancelPendingDoubleExposure();
+                cancelPendingAutoBurst();
             }
         });
     }
@@ -535,7 +541,7 @@ public class MainActivity extends AppCompatActivity {
         if (isCapturing || cameraBindingInProgress || rollExportInProgress) {
             return;
         }
-        cancelPendingDoubleExposure();
+        cancelPendingAutoBurst();
         resolutionPreset = resolutionPreset.next();
         statePrefs.edit().putString(ResolutionPreset.PREF_KEY, resolutionPreset.name()).apply();
         updateResolutionUi();
@@ -724,37 +730,13 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void showDoubleExposureGhost(Bitmap rawExposure) {
-        if (doubleExposureGhost == null) {
-            return;
-        }
-        doubleExposureGhost.animate().cancel();
-        doubleExposureGhost.setImageBitmap(rawExposure);
-        doubleExposureGhost.setAlpha(0.22f);
-        doubleExposureGhost.setVisibility(View.VISIBLE);
-        doubleExposureGhost.animate()
-                .alpha(DOUBLE_GHOST_ALPHA)
-                .setDuration(170L)
-                .start();
-    }
-
-    private void clearDoubleExposureGhostView() {
-        if (doubleExposureGhost == null) {
-            return;
-        }
-        doubleExposureGhost.animate().cancel();
-        doubleExposureGhost.setImageDrawable(null);
-        doubleExposureGhost.setVisibility(View.GONE);
-        doubleExposureGhost.setAlpha(DOUBLE_GHOST_ALPHA);
-    }
-
     private void updateFirePrompt() {
         if (firePromptText == null || fireArrow == null) {
             return;
         }
-        if (doubleExposureState.hasPendingFirstExposure()) {
-            firePromptText.setText(R.string.fire_prompt_double_half);
-            fireArrow.setVisibility(View.VISIBLE);
+        if (autoBurstController.isBurstInProgress()) {
+            firePromptText.setText(R.string.fire_prompt_auto_double);
+            fireArrow.setVisibility(View.GONE);
             startDoubleExposureFirePromptPulse();
             return;
         }
@@ -781,10 +763,6 @@ public class MainActivity extends AppCompatActivity {
         firePromptPulseAnimator.start();
     }
 
-    private void armDoubleExposureFirePrompt() {
-        updateFirePrompt();
-    }
-
     private void stopDoubleExposureFirePromptPulse() {
         if (firePromptPulseAnimator != null) {
             firePromptPulseAnimator.cancel();
@@ -795,22 +773,29 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void restoreNormalFirePrompt() {
-        updateFirePrompt();
-    }
-
     /**
-     * Cancels a pending LIVE 2x first exposure and invalidates any in-flight LIVE double capture.
-     * The ghost overlay and fire prompt are restored immediately.
+     * Cancels the pending 650ms HOLGA 2x second frame and discards any already captured first JPEG.
      */
-    private void cancelPendingDoubleExposure() {
-        liveDoubleSessionToken++;
-        doubleExposureState.clear();
-        Bitmap pending = pendingDoubleExposure;
-        pendingDoubleExposure = null;
-        clearDoubleExposureGhostView();
-        recycleBitmap(pending);
-        restoreNormalFirePrompt();
+    private void cancelPendingAutoBurst() {
+        boolean active = autoBurstController.isBurstInProgress();
+        if (!active && pendingBurstSecondRunnable == null
+                && pendingBurstFirstFrame == null && pendingBurstRequest == null) {
+            return;
+        }
+        if (pendingBurstSecondRunnable != null) {
+            mainHandler.removeCallbacks(pendingBurstSecondRunnable);
+            pendingBurstSecondRunnable = null;
+        }
+        pendingBurstFirstFrame = null;
+        CaptureRequest request = pendingBurstRequest;
+        pendingBurstRequest = null;
+        if (active) {
+            autoBurstController.cancel();
+        }
+        if (request != null) {
+            releaseCaptureLock(request.captureToken);
+        }
+        updateFirePrompt();
     }
 
     private static void recycleBitmap(Bitmap bitmap) {
@@ -1346,10 +1331,15 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void toggleLens() {
-        if (isCapturing || cameraBindingInProgress || rollExportInProgress) {
+        if (rollExportInProgress) {
             return;
         }
-        cancelPendingDoubleExposure();
+        if (autoBurstController.isBurstInProgress()) {
+            cancelPendingAutoBurst();
+        }
+        if (isCapturing || cameraBindingInProgress) {
+            return;
+        }
         lensFacing = lensFacing == CameraSelector.LENS_FACING_BACK
                 ? CameraSelector.LENS_FACING_FRONT
                 : CameraSelector.LENS_FACING_BACK;
@@ -1579,8 +1569,14 @@ public class MainActivity extends AppCompatActivity {
 
     private void updateShutterEnabled() {
         boolean canShoot = hasCameraPermission() && cameraBound && !isCapturing
-                && !permissionPanelVisible && !rollExportInProgress;
+                && !permissionPanelVisible && !rollExportInProgress
+                && canAcceptCaptureJob();
         revolverView.setShutterEnabled(canShoot);
+    }
+
+    private boolean canAcceptCaptureJob() {
+        return processingExecutor != null && !processingExecutor.isShutdown()
+                && pendingCaptureJobs.get() < MAX_PENDING_CAPTURE_JOBS;
     }
 
     private void onShutterPressed() {
@@ -1596,15 +1592,14 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, R.string.camera_unavailable, Toast.LENGTH_SHORT).show();
             return;
         }
+        if (!canAcceptCaptureJob()) {
+            Toast.makeText(this, R.string.processing_failed, Toast.LENGTH_SHORT).show();
+            return;
+        }
 
         final int selectedChamber = revolverView.settleNow();
         chamberManager.setChamber(selectedChamber);
         final FilmStyle capturedStyle = chamberManager.getCurrentStyle();
-        if (doubleExposureState.hasPendingFirstExposure()
-                && (pendingDoubleExposure == null || pendingDoubleExposure.isRecycled())) {
-            cancelPendingDoubleExposure();
-        }
-        final DoubleExposureState.Plan plan = doubleExposureState.planFor(capturedStyle);
         final boolean mirror = lensFacing == CameraSelector.LENS_FACING_FRONT;
         final boolean intoRoll = rollMode;
         final long captureTimeMillis = System.currentTimeMillis();
@@ -1615,91 +1610,68 @@ public class MainActivity extends AppCompatActivity {
             hideStyleBadgeImmediately();
         }
 
-        if (plan == DoubleExposureState.Plan.LIVE_SECOND) {
-            // Snapshot the armed first exposure for the worker; the visible pending bitmap may be
-            // cancelled/recycled independently if the user spins or changes a control mid-capture.
-            final Bitmap firstSnapshot;
-            try {
-                firstSnapshot = pendingDoubleExposure.copy(Bitmap.Config.ARGB_8888, false);
-            } catch (RuntimeException error) {
-                Log.e(TAG, "Unable to snapshot first double exposure", error);
-                Toast.makeText(this, R.string.processing_failed, Toast.LENGTH_SHORT).show();
+        if (capturedStyle.isDoubleExposure()) {
+            final int burstSessionId = autoBurstController.beginBurst();
+            if (burstSessionId < 0) {
                 return;
             }
-            if (firstSnapshot == null) {
-                Toast.makeText(this, R.string.processing_failed, Toast.LENGTH_SHORT).show();
-                return;
-            }
-            final int chamberIndex = selectedChamber;
-            final int sessionToken = liveDoubleSessionToken;
             isCapturing = true;
             playShutterFeedback();
             updateShutterEnabled();
             updateModeUi();
+            updateFirePrompt();
+            final CaptureRequest request = new CaptureRequest(
+                    capturedStyle, mirror, intoRoll, captureTimeMillis, capturePreset,
+                    capturedFocalLengthMm, captureToken, selectedChamber, burstSessionId);
+            pendingBurstRequest = request;
             try {
                 capture.takePicture(ContextCompat.getMainExecutor(this),
                         new ImageCapture.OnImageCapturedCallback() {
                             @Override
                             public void onCaptureSuccess(@NonNull ImageProxy image) {
-                                // The second 2x frame keeps the shutter locked until its blend and
-                                // commit finish so a new tap cannot reuse the armed pair.
-                                if (!enqueueImageProcessing(image, () -> processLiveDoubleSecond(
-                                        image, firstSnapshot, sessionToken, mirror, intoRoll,
-                                        captureTimeMillis, capturePreset, chamberIndex,
-                                        capturedFocalLengthMm, captureToken))) {
-                                    recycleBitmap(firstSnapshot);
-                                    finishCaptureWithError(R.string.processing_failed, captureToken);
+                                JpegFrame frame;
+                                try {
+                                    frame = extractJpegFrame(image);
+                                } catch (RuntimeException error) {
+                                    Log.e(TAG, "Unable to extract first HOLGA frame", error);
+                                    abortAutoBurst(R.string.capture_failed, captureToken);
+                                    return;
                                 }
+                                if (isDestroyed() || request.captureToken != captureGeneration
+                                        || !autoBurstController.onFirstFrameCaptured(
+                                        burstSessionId)) {
+                                    if (!isDestroyed()) {
+                                        releaseCaptureLock(captureToken);
+                                    }
+                                    return;
+                                }
+                                pendingBurstFirstFrame = frame;
+                                Runnable secondShot = () -> {
+                                    pendingBurstSecondRunnable = null;
+                                    captureAutoBurstSecondFrame(request);
+                                };
+                                pendingBurstSecondRunnable = secondShot;
+                                mainHandler.postDelayed(
+                                        secondShot, AutoBurstController.BURST_DELAY_MS);
                             }
 
                             @Override
                             public void onError(@NonNull ImageCaptureException exception) {
-                                recycleBitmap(firstSnapshot);
-                                Log.e(TAG, "Second double-exposure capture failed", exception);
-                                finishCaptureWithError(R.string.capture_failed, captureToken);
-                            }
-                        });
-            } catch (RuntimeException error) {
-                recycleBitmap(firstSnapshot);
-                Log.e(TAG, "Unable to start second double-exposure capture", error);
-                finishCaptureWithError(R.string.capture_failed, captureToken);
-            }
-            return;
-        }
-
-        if (plan == DoubleExposureState.Plan.LIVE_FIRST) {
-            // Exposure 1/2 is held in memory only: no save, no advance, no spent primer yet.
-            final int sessionToken = liveDoubleSessionToken;
-            isCapturing = true;
-            playShutterFeedback();
-            updateShutterEnabled();
-            updateModeUi();
-            try {
-                capture.takePicture(ContextCompat.getMainExecutor(this),
-                        new ImageCapture.OnImageCapturedCallback() {
-                            @Override
-                            public void onCaptureSuccess(@NonNull ImageProxy image) {
-                                if (!enqueueImageProcessing(image, () -> processLiveDoubleFirst(
-                                        image, sessionToken, captureToken, mirror, capturePreset))) {
-                                    finishCaptureWithError(
-                                            R.string.processing_failed, captureToken);
+                                if (isDestroyed() || request.captureToken != captureGeneration
+                                        || !autoBurstController.isActive(burstSessionId)) {
+                                    return;
                                 }
-                            }
-
-                            @Override
-                            public void onError(@NonNull ImageCaptureException exception) {
-                                Log.e(TAG, "First double-exposure capture failed", exception);
-                                finishCaptureWithError(R.string.capture_failed, captureToken);
+                                Log.e(TAG, "HOLGA first frame failed", exception);
+                                abortAutoBurst(R.string.capture_failed, captureToken);
                             }
                         });
             } catch (RuntimeException error) {
-                Log.e(TAG, "Unable to start first double-exposure capture", error);
-                finishCaptureWithError(R.string.capture_failed, captureToken);
+                Log.e(TAG, "Unable to start HOLGA first frame", error);
+                abortAutoBurst(R.string.capture_failed, captureToken);
             }
             return;
         }
 
-        // Single-exposure styles expose and advance mechanically at trigger.
         chamberManager.markCurrentSpent();
         revolverView.markChamberSpent(selectedChamber);
         isCapturing = true;
@@ -1713,15 +1685,24 @@ public class MainActivity extends AppCompatActivity {
             revolverView.advanceOneChamber();
         }
 
+        final CaptureRequest request = new CaptureRequest(
+                capturedStyle, mirror, intoRoll, captureTimeMillis, capturePreset,
+                capturedFocalLengthMm, captureToken, selectedChamber, 0);
         try {
             capture.takePicture(ContextCompat.getMainExecutor(this),
                     new ImageCapture.OnImageCapturedCallback() {
                         @Override
                         public void onCaptureSuccess(@NonNull ImageProxy image) {
+                            JpegFrame frame;
+                            try {
+                                frame = extractJpegFrame(image);
+                            } catch (RuntimeException error) {
+                                Log.e(TAG, "Unable to extract JPEG frame", error);
+                                finishCaptureWithError(R.string.capture_failed, captureToken);
+                                return;
+                            }
                             releaseCaptureLock(captureToken);
-                            if (!enqueueImageProcessing(image, () -> processCapturedImage(
-                                    image, capturedStyle, mirror, intoRoll, captureTimeMillis,
-                                    capturePreset, capturedFocalLengthMm, captureToken))) {
+                            if (!enqueueJpegJob(() -> processCapturedJpeg(frame, request))) {
                                 finishCaptureWithError(R.string.processing_failed, captureToken);
                             }
                         }
@@ -1738,6 +1719,92 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void captureAutoBurstSecondFrame(CaptureRequest request) {
+        if (isDestroyed() || !autoBurstController.isWaitingForSecond(request.burstSessionId)
+                || pendingBurstFirstFrame == null) {
+            if (!isDestroyed()) {
+                abortAutoBurst(R.string.capture_failed, request.captureToken);
+            }
+            return;
+        }
+        final ImageCapture capture = imageCapture;
+        if (capture == null || !cameraBound) {
+            abortAutoBurst(R.string.camera_unavailable, request.captureToken);
+            return;
+        }
+        soundHelper.playShutter();
+        try {
+            capture.takePicture(ContextCompat.getMainExecutor(this),
+                    new ImageCapture.OnImageCapturedCallback() {
+                        @Override
+                        public void onCaptureSuccess(@NonNull ImageProxy image) {
+                            if (!autoBurstController.isWaitingForSecond(request.burstSessionId)) {
+                                closeImageProxy(image);
+                                return;
+                            }
+                            JpegFrame secondFrame;
+                            try {
+                                secondFrame = extractJpegFrame(image);
+                            } catch (RuntimeException error) {
+                                Log.e(TAG, "Unable to extract second HOLGA frame", error);
+                                abortAutoBurst(R.string.capture_failed, request.captureToken);
+                                return;
+                            }
+                            final JpegFrame firstFrame = pendingBurstFirstFrame;
+                            pendingBurstFirstFrame = null;
+                            pendingBurstRequest = null;
+                            autoBurstController.finishBurst(request.burstSessionId);
+
+                            chamberManager.setChamber(request.chamberIndex);
+                            chamberManager.markCurrentSpent();
+                            revolverView.markChamberSpent(request.chamberIndex);
+                            chamberManager.advanceAfterShot(drumLocked);
+                            if (!drumLocked) {
+                                revolverView.advanceOneChamber();
+                            }
+                            releaseCaptureLock(request.captureToken);
+                            updateFirePrompt();
+
+                            if (firstFrame == null) {
+                                finishCaptureWithError(
+                                        R.string.processing_failed, request.captureToken);
+                                return;
+                            }
+                            if (!enqueueJpegJob(() -> processAutoDoubleJpeg(
+                                    firstFrame, secondFrame, request))) {
+                                finishCaptureWithError(
+                                        R.string.processing_failed, request.captureToken);
+                            }
+                        }
+
+                        @Override
+                        public void onError(@NonNull ImageCaptureException exception) {
+                            if (isDestroyed() || !autoBurstController.isActive(
+                                    request.burstSessionId)) {
+                                return;
+                            }
+                            Log.e(TAG, "HOLGA second frame failed", exception);
+                            abortAutoBurst(R.string.capture_failed, request.captureToken);
+                        }
+                    });
+        } catch (RuntimeException error) {
+            Log.e(TAG, "Unable to start HOLGA second frame", error);
+            abortAutoBurst(R.string.capture_failed, request.captureToken);
+        }
+    }
+
+    private void abortAutoBurst(int messageRes, int captureToken) {
+        if (pendingBurstSecondRunnable != null) {
+            mainHandler.removeCallbacks(pendingBurstSecondRunnable);
+            pendingBurstSecondRunnable = null;
+        }
+        pendingBurstFirstFrame = null;
+        pendingBurstRequest = null;
+        autoBurstController.cancel();
+        updateFirePrompt();
+        finishCaptureWithError(messageRes, captureToken);
+    }
+
     private void releaseCaptureLock(int captureToken) {
         if (captureToken != captureGeneration || !isCapturing) {
             return;
@@ -1747,17 +1814,49 @@ public class MainActivity extends AppCompatActivity {
         updateShutterEnabled();
     }
 
-    private boolean enqueueImageProcessing(ImageProxy image, Runnable work) {
-        if (processingExecutor != null && !processingExecutor.isShutdown()) {
-            try {
-                processingExecutor.execute(work);
-                return true;
-            } catch (RejectedExecutionException error) {
-                Log.w(TAG, "Processing queue rejected image", error);
+    private static JpegFrame extractJpegFrame(ImageProxy image) {
+        try {
+            int format = image.getFormat();
+            if (format != ImageFormat.JPEG && format != ImageFormat.JPEG_R) {
+                throw new IllegalArgumentException("Unsupported capture format: " + format);
             }
+            ImageProxy.PlaneProxy[] planes = image.getPlanes();
+            if (planes == null || planes.length == 0) {
+                throw new IllegalArgumentException("ImageProxy has no JPEG plane");
+            }
+            ByteBuffer buffer = planes[0].getBuffer();
+            buffer.rewind();
+            byte[] bytes = new byte[buffer.remaining()];
+            buffer.get(bytes);
+            int rotationDegrees = image.getImageInfo().getRotationDegrees();
+            return new JpegFrame(bytes, rotationDegrees);
+        } finally {
+            closeImageProxy(image);
         }
-        closeImageProxy(image);
-        return false;
+    }
+
+    private boolean enqueueJpegJob(Runnable work) {
+        if (!canAcceptCaptureJob()) {
+            return false;
+        }
+        pendingCaptureJobs.incrementAndGet();
+        try {
+            processingExecutor.execute(() -> {
+                try {
+                    work.run();
+                } finally {
+                    pendingCaptureJobs.decrementAndGet();
+                    if (!isDestroyed()) {
+                        mainHandler.post(this::updateShutterEnabled);
+                    }
+                }
+            });
+            return true;
+        } catch (RejectedExecutionException error) {
+            pendingCaptureJobs.decrementAndGet();
+            Log.w(TAG, "Processing queue rejected job", error);
+            return false;
+        }
     }
 
     private static void closeImageProxy(ImageProxy image) {
@@ -1799,219 +1898,57 @@ public class MainActivity extends AppCompatActivity {
                 .start();
     }
 
-    /**
-     * Converts and normalizes one camera frame on the processing executor, always closing the
-     * ImageProxy and recycling the temporary source bitmap. The returned raw exposure is owned by
-     * the caller.
-     */
-    private Bitmap decodeNormalizedExposure(ImageProxy image, boolean mirrorHorizontally,
-                                            ResolutionPreset preset,
-                                            CameraAspectRatio aspectRatio) {
-        Bitmap source = null;
-        try {
-            int rotationDegrees = image.getImageInfo().getRotationDegrees();
-            source = convertImageProxyToBitmap(image);
-            return filmProcessor.normalizeRaw(
-                    source, rotationDegrees, mirrorHorizontally, preset, aspectRatio);
-        } finally {
-            try {
-                image.close();
-            } catch (RuntimeException error) {
-                Log.w(TAG, "ImageProxy close failed", error);
-            }
-            recycleBitmap(source);
-        }
-    }
-
-    /**
-     * LIVE exposure 1/2 worker: keep the normalized raw frame in memory for the composition ghost
-     * and for the final blend when exposure 2 arrives.
-     */
-    private void processLiveDoubleFirst(ImageProxy image, int sessionToken, int captureToken,
-                                        boolean mirrorHorizontally, ResolutionPreset capturePreset) {
-        final Bitmap raw;
-        try {
-            raw = decodeNormalizedExposure(image, mirrorHorizontally, capturePreset,
-                    FilmStyle.HOLGA_2X.getAspectRatio());
-        } catch (RuntimeException error) {
-            Log.e(TAG, "Unable to develop first double exposure", error);
-            postCaptureError(R.string.capture_failed, captureToken);
-            return;
-        }
-        runOnUiThread(() -> onLiveDoubleFirstCaptured(sessionToken, captureToken, raw));
-    }
-
-    private void onLiveDoubleFirstCaptured(int sessionToken, int captureToken, Bitmap raw) {
-        if (isDestroyed() || sessionToken != liveDoubleSessionToken
-                || doubleExposureState.hasPendingFirstExposure()) {
-            recycleBitmap(raw);
-            if (!isDestroyed()) {
-                finishAbortedLiveDoubleCapture(captureToken);
-            }
-            return;
-        }
-        pendingDoubleExposure = raw;
-        doubleExposureState.markFirstExposureCaptured();
-        showDoubleExposureGhost(raw);
-        armDoubleExposureFirePrompt();
-        releaseCaptureLock(captureToken);
-    }
-
-    private void finishAbortedLiveDoubleCapture(int captureToken) {
-        if (isDestroyed()) {
-            return;
-        }
-        releaseCaptureLock(captureToken);
-    }
-
-    /**
-     * LIVE exposure 2/2 worker: blend the armed first raw frame with the fresh second frame,
-     * save once, and only then let the UI commit the advance and clear the pending session state.
-     */
-    private void processLiveDoubleSecond(ImageProxy image, Bitmap firstSnapshot, int sessionToken,
-                                         boolean mirrorHorizontally, boolean intoRoll,
-                                         long captureTimeMillis, ResolutionPreset capturePreset,
-                                         int chamberIndex, int focalLengthMm, int captureToken) {
-        Bitmap secondRaw = null;
+    private void processCapturedJpeg(JpegFrame frame, CaptureRequest request) {
         Bitmap processed = null;
-        Bitmap nextThumbnail = null;
         try {
-            try {
-                secondRaw = decodeNormalizedExposure(image, mirrorHorizontally, capturePreset,
-                        FilmStyle.HOLGA_2X.getAspectRatio());
-            } catch (RuntimeException error) {
-                Log.e(TAG, "Unable to convert second double exposure", error);
-                postCaptureError(R.string.capture_failed, captureToken);
-                return;
-            }
-            if (sessionToken != liveDoubleSessionToken) {
-                runOnUiThread(() -> finishAbortedLiveDoubleCapture(captureToken));
-                return;
-            }
-            try {
-                processed = filmProcessor.processDoubleExposure(firstSnapshot, secondRaw);
-                if (sessionToken != liveDoubleSessionToken) {
-                    runOnUiThread(() -> finishAbortedLiveDoubleCapture(captureToken));
-                    return;
-                }
-                nextThumbnail = saveProcessedBitmap(processed, FilmStyle.HOLGA_2X,
-                        intoRoll, captureTimeMillis, focalLengthMm);
-            } catch (IOException error) {
-                Log.e(TAG, "Unable to save double exposure", error);
-                postCaptureError(R.string.save_failed, captureToken);
-                return;
-            } catch (RuntimeException error) {
-                Log.e(TAG, "Unable to process double exposure", error);
-                postCaptureError(R.string.processing_failed, captureToken);
-                return;
-            }
-            if (intoRoll) {
-                final int updatedCount = rollStore.count();
-                runOnUiThread(() -> onLiveDoubleRollSaved(
-                        updatedCount, chamberIndex, captureToken));
-            } else {
-                final Bitmap thumbnail = nextThumbnail;
-                nextThumbnail = null;
-                runOnUiThread(() -> onLiveDoublePhotoSaved(
-                        thumbnail, chamberIndex, captureToken));
-            }
-        } finally {
-            recycleBitmap(nextThumbnail);
-            recycleBitmap(processed);
-            recycleBitmap(secondRaw);
-            recycleBitmap(firstSnapshot);
-        }
-    }
-
-    private Bitmap saveProcessedBitmap(Bitmap processed, FilmStyle style, boolean intoRoll,
-                                       long captureTimeMillis, int focalLengthMm) throws IOException {
-        if (intoRoll) {
-            rollStore.saveFrame(processed, style.name(), captureTimeMillis,
-                    style.getExifCameraModel(), focalLengthMm);
-            return null;
-        }
-        MediaStoreSaver.saveTagged(getApplicationContext(), processed, style.name(),
-                captureTimeMillis, style.getExifCameraModel(), focalLengthMm);
-        return createThumbnail(processed);
-    }
-
-    /**
-     * Runs on the processing executor. The handed-off ImageProxy is always closed immediately
-     * after conversion, before CPU processing and disk I/O begin.
-     */
-    private void processCapturedImage(ImageProxy image, FilmStyle style, boolean mirrorHorizontally,
-                                      boolean intoRoll, long captureTimeMillis,
-                                      ResolutionPreset capturePreset, int focalLengthMm,
-                                      int captureToken) {
-        int rotationDegrees;
-        Bitmap source = null;
-        try {
-            rotationDegrees = image.getImageInfo().getRotationDegrees();
-            source = convertImageProxyToBitmap(image);
-        } catch (RuntimeException error) {
-            Log.e(TAG, "Unable to convert captured image", error);
-            closeImageProxy(image);
-            postCaptureError(R.string.capture_failed, captureToken);
-            return;
-        }
-        closeImageProxy(image);
-
-        Bitmap processed = null;
-        Bitmap nextThumbnail = null;
-        try {
-            processed = filmProcessor.process(
-                    source, rotationDegrees, mirrorHorizontally, style, capturePreset);
-            if (intoRoll) {
-                rollStore.saveFrame(processed, style.name(), captureTimeMillis,
-                        style.getExifCameraModel(), focalLengthMm);
-                final int updatedCount = rollStore.count();
-                runOnUiThread(() -> onRollFrameSaved(updatedCount));
-            } else {
-                MediaStoreSaver.saveTagged(getApplicationContext(), processed, style.name(),
-                        captureTimeMillis, style.getExifCameraModel(), focalLengthMm);
-                nextThumbnail = createThumbnail(processed);
-                final Bitmap thumbnail = nextThumbnail;
-                nextThumbnail = null;
-                runOnUiThread(() -> onPhotoSaved(thumbnail, style));
-            }
+            processed = filmProcessor.processJpeg(
+                    frame.bytes, frame.rotationDegrees, request.mirrorHorizontally,
+                    request.style, request.preset);
+            deliverProcessed(processed, request.style, request);
         } catch (IOException error) {
             Log.e(TAG, "Unable to save photo", error);
-            postCaptureError(R.string.save_failed, captureToken);
+            postCaptureError(R.string.save_failed, request.captureToken);
         } catch (RuntimeException error) {
             Log.e(TAG, "Unable to process photo", error);
-            postCaptureError(R.string.processing_failed, captureToken);
+            postCaptureError(R.string.processing_failed, request.captureToken);
         } finally {
-            if (nextThumbnail != null && !nextThumbnail.isRecycled()) {
-                nextThumbnail.recycle();
-            }
-            if (processed != null && !processed.isRecycled()) {
-                processed.recycle();
-            }
-            if (source != null && !source.isRecycled()) {
-                source.recycle();
-            }
+            recycleBitmap(processed);
         }
     }
 
-    private static Bitmap convertImageProxyToBitmap(ImageProxy image) {
+    private void processAutoDoubleJpeg(JpegFrame firstFrame, JpegFrame secondFrame,
+                                       CaptureRequest request) {
+        Bitmap processed = null;
         try {
-            return image.toBitmap();
-        } catch (IllegalArgumentException | UnsupportedOperationException firstError) {
-            int format = image.getFormat();
-            if (format == ImageFormat.JPEG || format == ImageFormat.JPEG_R) {
-                ImageProxy.PlaneProxy[] planes = image.getPlanes();
-                if (planes != null && planes.length > 0) {
-                    ByteBuffer buffer = planes[0].getBuffer().duplicate();
-                    byte[] bytes = new byte[buffer.remaining()];
-                    buffer.get(bytes);
-                    Bitmap decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-                    if (decoded != null) {
-                        return decoded;
-                    }
-                }
-            }
-            throw firstError;
+            processed = filmProcessor.processDoubleExposureJpeg(
+                    firstFrame.bytes, firstFrame.rotationDegrees,
+                    secondFrame.bytes, secondFrame.rotationDegrees,
+                    request.mirrorHorizontally, request.preset);
+            deliverProcessed(processed, FilmStyle.HOLGA_2X, request);
+        } catch (IOException error) {
+            Log.e(TAG, "Unable to save double exposure", error);
+            postCaptureError(R.string.save_failed, request.captureToken);
+        } catch (RuntimeException error) {
+            Log.e(TAG, "Unable to process double exposure", error);
+            postCaptureError(R.string.processing_failed, request.captureToken);
+        } finally {
+            recycleBitmap(processed);
         }
+    }
+
+    private void deliverProcessed(Bitmap processed, FilmStyle style, CaptureRequest request)
+            throws IOException {
+        if (request.intoRoll) {
+            rollStore.saveFrame(processed, style.name(), request.captureTimeMillis,
+                    style.getExifCameraModel(), request.focalLengthMm);
+            final int updatedCount = rollStore.count();
+            runOnUiThread(() -> onRollFrameSaved(updatedCount));
+            return;
+        }
+        MediaStoreSaver.saveTagged(getApplicationContext(), processed, style.name(),
+                request.captureTimeMillis, style.getExifCameraModel(), request.focalLengthMm);
+        final Bitmap thumbnail = createThumbnail(processed);
+        runOnUiThread(() -> onPhotoSaved(thumbnail, style));
     }
 
     private static Bitmap createThumbnail(Bitmap source) {
@@ -2075,42 +2012,6 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void onLiveDoublePhotoSaved(Bitmap newThumbnail, int chamberIndex, int captureToken) {
-        if (isDestroyed()) {
-            recycleBitmap(newThumbnail);
-            return;
-        }
-        applyPhotoSavedState(newThumbnail, FilmStyle.HOLGA_2X);
-        completeLiveDoubleExposure(chamberIndex, captureToken);
-    }
-
-    private void onLiveDoubleRollSaved(int updatedCount, int chamberIndex, int captureToken) {
-        if (isDestroyed()) {
-            return;
-        }
-        applyRollFrameSavedState(updatedCount);
-        completeLiveDoubleExposure(chamberIndex, captureToken);
-        if (rollCount >= RollStore.ROLL_CAPACITY) {
-            developRoll(true);
-        }
-    }
-
-    /**
-     * Called only after the LIVE second exposure has been saved. Clears/recycles the pending raw
-     * exposure and ghost, consumes the primer, advances +1 and unlocks the next shutter press.
-     */
-    private void completeLiveDoubleExposure(int chamberIndex, int captureToken) {
-        cancelPendingDoubleExposure();
-        chamberManager.setChamber(chamberIndex);
-        chamberManager.markCurrentSpent();
-        revolverView.markChamberSpent(chamberIndex);
-        chamberManager.advanceAfterShot(drumLocked);
-        if (!drumLocked) {
-            revolverView.advanceOneChamber();
-        }
-        releaseCaptureLock(captureToken);
-    }
-
     private void hideStyleBadgeImmediately() {
         badgeToken++;
         if (pendingBadgeHide != null) {
@@ -2172,10 +2073,15 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void requestReload() {
-        if (isCapturing || rollExportInProgress) {
+        if (rollExportInProgress) {
             return;
         }
-        cancelPendingDoubleExposure();
+        if (autoBurstController.isBurstInProgress()) {
+            cancelPendingAutoBurst();
+        }
+        if (isCapturing) {
+            return;
+        }
         chamberManager.shuffle(random);
         revolverView.setChamberStyles(chamberManager.getChambers());
         revolverView.spinReload();
@@ -2256,16 +2162,24 @@ public class MainActivity extends AppCompatActivity {
         Toast.makeText(this, automaticallyTriggered ? R.string.roll_full_developing : R.string.roll_developing,
                 Toast.LENGTH_SHORT).show();
 
-        processingExecutor.execute(() -> {
-            try {
-                List<Uri> exported = rollStore.exportAllToMediaStore(getApplicationContext());
-                final int exportedCount = exported.size();
-                runOnUiThread(() -> onRollDeveloped(exportedCount));
-            } catch (IOException | RuntimeException error) {
-                Log.e(TAG, "Unable to develop active roll", error);
-                runOnUiThread(this::onRollDevelopFailed);
-            }
-        });
+        try {
+            processingExecutor.execute(() -> {
+                try {
+                    List<Uri> exported = rollStore.exportAllToMediaStore(getApplicationContext());
+                    final int exportedCount = exported.size();
+                    runOnUiThread(() -> onRollDeveloped(exportedCount));
+                } catch (IOException | RuntimeException error) {
+                    Log.e(TAG, "Unable to develop active roll", error);
+                    runOnUiThread(this::onRollDevelopFailed);
+                }
+            });
+        } catch (RejectedExecutionException error) {
+            Log.w(TAG, "Develop queue rejected roll export", error);
+            rollExportInProgress = false;
+            updateModeUi();
+            updateShutterEnabled();
+            Toast.makeText(this, R.string.roll_develop_failed, Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void onRollDeveloped(int exportedCount) {
@@ -2315,7 +2229,7 @@ public class MainActivity extends AppCompatActivity {
         captureGeneration++;
         releaseScreenFlashForBackground();
         hideEvStepper();
-        cancelPendingDoubleExposure();
+        cancelPendingAutoBurst();
         if (guideDialog != null) {
             guideDialog.setOnDismissListener(null);
             if (guideDialog.isShowing()) {
@@ -2373,5 +2287,41 @@ public class MainActivity extends AppCompatActivity {
             thumbnailBitmap = null;
         }
         super.onDestroy();
+    }
+
+    private static final class JpegFrame {
+        final byte[] bytes;
+        final int rotationDegrees;
+
+        JpegFrame(byte[] bytes, int rotationDegrees) {
+            this.bytes = bytes;
+            this.rotationDegrees = rotationDegrees;
+        }
+    }
+
+    private static final class CaptureRequest {
+        final FilmStyle style;
+        final boolean mirrorHorizontally;
+        final boolean intoRoll;
+        final long captureTimeMillis;
+        final ResolutionPreset preset;
+        final int focalLengthMm;
+        final int captureToken;
+        final int chamberIndex;
+        final int burstSessionId;
+
+        CaptureRequest(FilmStyle style, boolean mirrorHorizontally, boolean intoRoll,
+                       long captureTimeMillis, ResolutionPreset preset, int focalLengthMm,
+                       int captureToken, int chamberIndex, int burstSessionId) {
+            this.style = style;
+            this.mirrorHorizontally = mirrorHorizontally;
+            this.intoRoll = intoRoll;
+            this.captureTimeMillis = captureTimeMillis;
+            this.preset = preset;
+            this.focalLengthMm = focalLengthMm;
+            this.captureToken = captureToken;
+            this.chamberIndex = chamberIndex;
+            this.burstSessionId = burstSessionId;
+        }
     }
 }

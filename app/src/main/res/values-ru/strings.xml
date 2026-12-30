@@ -65,7 +65,7 @@
     <string name="cd_toggle_lock">Переключить автопрокрутку и фиксацию камеры</string>
     <string name="fire_prompt">СНЯТЬ</string>
     <string name="fire_preset_double">ДВОЙНАЯ 2×</string>
-    <string name="fire_prompt_double_half" tools:ignore="TypographyFractions">2× (1/2)</string>
+    <string name="fire_prompt_auto_double">2× •••</string>
     <string name="fire_arrow">↓</string>
     <string name="develop_action">ПРОЯВИТЬ</string>
     <string name="roll_initial">00/12</string>
