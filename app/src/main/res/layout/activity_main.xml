@@ -324,6 +324,15 @@
             android:clickable="false"
             android:importantForAccessibility="no" />
 
+        <com.example.retiredcam.ui.FrontFillBorderView
+            android:id="@+id/frontFillBorder"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clickable="false"
+            android:focusable="false"
+            android:importantForAccessibility="no"
+            android:visibility="gone" />
+
         <FrameLayout
             android:id="@+id/hudOverlay"
             android:layout_width="match_parent"
@@ -603,4 +612,14 @@
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toTopOf="@id/heroGuide"
         app:tint="@color/fg" />
+
+    <View
+        android:id="@+id/screenFlashOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0"
+        android:clickable="false"
+        android:focusable="false"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
 </androidx.constraintlayout.widget.ConstraintLayout>

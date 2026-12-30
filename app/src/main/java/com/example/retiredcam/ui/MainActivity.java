@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
@@ -79,6 +80,7 @@ import com.example.retiredcam.camera.RollStore;
 import com.example.retiredcam.logic.ChamberManager;
 import com.example.retiredcam.logic.DoubleExposureState;
 import com.example.retiredcam.logic.FilmStyle;
+import com.example.retiredcam.logic.FlashController;
 import com.example.retiredcam.logic.ResolutionPreset;
 import com.google.common.util.concurrent.ListenableFuture;
 
@@ -97,13 +99,16 @@ import java.util.concurrent.TimeUnit;
  */
 public class MainActivity extends AppCompatActivity {
     private static final String TAG = "RetiredCam";
-    private static final int FLASH_OFF = 0;
-    private static final int FLASH_ON = 1;
-    private static final int FLASH_AUTO = 2;
     private static final long BADGE_VISIBLE_MS = 1500L;
     private static final long BADGE_FADE_OUT_MS = 180L;
     private static final long BLIND_DOUBLE_BURST_DELAY_MS = 380L;
     private static final long EV_STEPPER_COLLAPSE_DELAY_MS = 2500L;
+    private static final long SCREEN_FLASH_FADE_IN_MS = 60L;
+    private static final long SCREEN_FLASH_COMPLETION_DELAY_MS = 120L;
+    private static final long SCREEN_FLASH_FADE_OUT_MS = 120L;
+    private static final long SCREEN_FLASH_MIN_TIMEOUT_MS = 800L;
+    private static final long SCREEN_FLASH_MAX_TIMEOUT_MS = 3000L;
+    private static final int DEFAULT_SCREEN_FLASH_TINT = 0xFFF2E0;
     private static final float DOUBLE_GHOST_ALPHA = 0.42f;
     private static final float SECOND_BURST_FLASH_ALPHA = 0.58f;
     private static final float[] ZOOM_RATIOS = {1.0f, 1.5f, 2.0f};
@@ -123,6 +128,8 @@ public class MainActivity extends AppCompatActivity {
     private View rootView;
     private PreviewView previewView;
     private View shutterFlash;
+    private View screenFlashOverlay;
+    private FrontFillBorderView frontFillBorder;
     private TextView styleBadge;
     private View permissionPanel;
     private TextView permissionAction;
@@ -155,7 +162,23 @@ public class MainActivity extends AppCompatActivity {
     private final Runnable evStepperCollapseRunnable = this::hideEvStepper;
     private final ColorFilter[] previewFilters = new ColorFilter[FilmStyle.values().length];
     private final DoubleExposureState doubleExposureState = new DoubleExposureState();
+    private final FlashController flashController = new FlashController();
+    private final ImageCapture.ScreenFlash screenFlash = new ImageCapture.ScreenFlash() {
+        @Override
+        public void apply(long expirationTimeMillis,
+                          @NonNull ImageCapture.ScreenFlashListener listener) {
+            runOnUiThread(() -> applyScreenFlashUi(expirationTimeMillis, listener));
+        }
+
+        @Override
+        public void clear() {
+            runOnUiThread(MainActivity.this::clearScreenFlashUi);
+        }
+    };
     private boolean liveMode = true;
+    private boolean screenFlashPulseActive;
+    private Runnable pendingScreenFlashComplete;
+    private Runnable pendingScreenFlashSafety;
     private Bitmap pendingDoubleExposure;
     private Bitmap burstIntermediateRaw;
     private Runnable burstSecondShotRunnable;
@@ -184,7 +207,6 @@ public class MainActivity extends AppCompatActivity {
     private boolean cameraBound;
     private boolean cameraBindingInProgress;
     private int lensFacing = CameraSelector.LENS_FACING_BACK;
-    private int flashMode = FLASH_OFF;
     private boolean hasFlashUnit;
     private boolean exposureSupported;
     private Range<Integer> exposureRange;
@@ -256,6 +278,7 @@ public class MainActivity extends AppCompatActivity {
                 });
 
         updateFlashUi();
+        updateFrontFlashAimingState();
         updateLensUi();
         updateShutterEnabled();
 
@@ -299,12 +322,20 @@ public class MainActivity extends AppCompatActivity {
             updateModeUi();
         }
         updateShutterEnabled();
+        updateFrontFlashAimingState();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         hideEvStepper();
+        releaseScreenFlashForBackground();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        releaseScreenFlashForBackground();
     }
 
     @Override
@@ -324,6 +355,8 @@ public class MainActivity extends AppCompatActivity {
         rootView = findViewById(R.id.root);
         previewView = findViewById(R.id.previewView);
         shutterFlash = findViewById(R.id.shutterFlash);
+        screenFlashOverlay = findViewById(R.id.screenFlashOverlay);
+        frontFillBorder = findViewById(R.id.frontFillBorder);
         styleBadge = findViewById(R.id.styleBadge);
         permissionPanel = findViewById(R.id.permissionPanel);
         permissionAction = findViewById(R.id.permissionAction);
@@ -879,12 +912,14 @@ public class MainActivity extends AppCompatActivity {
             showPermissionPanel(false);
             focusReticleView.clear();
             updateFlashUi();
+            updateFrontFlashAimingState();
             updateLensUi();
             updateExposureUi();
             updateZoomUi();
         } else {
             clearCameraReferences();
             updateFlashUi();
+            updateFrontFlashAimingState();
             updateExposureUi();
             updateZoomUi();
             onCameraUnavailable();
@@ -938,7 +973,7 @@ public class MainActivity extends AppCompatActivity {
             imageCapture = capture;
             lensFacing = facing;
             hasFlashUnit = camera.getCameraInfo().hasFlashUnit();
-            capture.setFlashMode(effectiveCameraXFlashMode());
+            applyFlashSettingsToCapture(capture);
             configureExposure(camera);
             observeZoom(camera);
             cameraBound = true;
@@ -1195,6 +1230,7 @@ public class MainActivity extends AppCompatActivity {
         }
         clearCameraReferences();
         updateFlashUi();
+        updateFrontFlashAimingState();
         updateExposureUi();
         updateZoomUi();
         updateShutterEnabled();
@@ -1210,6 +1246,8 @@ public class MainActivity extends AppCompatActivity {
                 ? CameraSelector.LENS_FACING_FRONT
                 : CameraSelector.LENS_FACING_BACK;
         updateLensUi();
+        updateFlashUi();
+        updateFrontFlashAimingState();
         if (cameraProvider != null) {
             bindCameraUseCases();
         } else if (hasCameraPermission()) {
@@ -1221,49 +1259,209 @@ public class MainActivity extends AppCompatActivity {
         if (imageCapture == null || !cameraBound) {
             return;
         }
-        if (!hasFlashUnit) {
+        boolean front = lensFacing == CameraSelector.LENS_FACING_FRONT;
+        if (!flashController.isFlashSupported(front, hasFlashUnit)) {
             updateFlashUi();
             Toast.makeText(this, R.string.flash_unavailable, Toast.LENGTH_SHORT).show();
             return;
         }
-        flashMode = (flashMode + 1) % 3;
-        imageCapture.setFlashMode(effectiveCameraXFlashMode());
+        flashController.cycleFlash(front, hasFlashUnit);
+        applyFlashSettingsToCapture(imageCapture);
         updateFlashUi();
+        updateFrontFlashAimingState();
     }
 
-    private int effectiveCameraXFlashMode() {
-        if (!hasFlashUnit) {
-            return ImageCapture.FLASH_MODE_OFF;
+    private void applyFlashSettingsToCapture(ImageCapture capture) {
+        if (capture == null) {
+            return;
         }
-        switch (flashMode) {
-            case FLASH_ON:
-                return ImageCapture.FLASH_MODE_ON;
-            case FLASH_AUTO:
-                return ImageCapture.FLASH_MODE_AUTO;
-            case FLASH_OFF:
+        boolean front = lensFacing == CameraSelector.LENS_FACING_FRONT;
+        int resolved = flashController.resolveFlashMode(front, hasFlashUnit);
+        int cameraXMode;
+        switch (resolved) {
+            case FlashController.MODE_ON:
+                cameraXMode = ImageCapture.FLASH_MODE_ON;
+                break;
+            case FlashController.MODE_SCREEN:
+                cameraXMode = ImageCapture.FLASH_MODE_SCREEN;
+                break;
+            case FlashController.MODE_OFF:
             default:
-                return ImageCapture.FLASH_MODE_OFF;
+                cameraXMode = ImageCapture.FLASH_MODE_OFF;
+                break;
+        }
+        try {
+            if (front) {
+                // CameraX requires a ScreenFlash instance before FLASH_MODE_SCREEN is applied.
+                capture.setScreenFlash(screenFlash);
+                capture.setFlashMode(cameraXMode);
+            } else {
+                // Returning to a rear camera must reset the mode and detach ScreenFlash.
+                capture.setFlashMode(cameraXMode);
+                capture.setScreenFlash(null);
+            }
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Unable to configure capture flash", error);
         }
     }
 
     private void updateFlashUi() {
-        int effectiveMode = hasFlashUnit ? flashMode : FLASH_OFF;
-        switch (effectiveMode) {
-            case FLASH_ON:
-                flashButton.setImageResource(R.drawable.ic_flash_on);
-                flashButton.setContentDescription(getString(R.string.flash_on));
-                break;
-            case FLASH_AUTO:
-                flashButton.setImageResource(R.drawable.ic_flash_auto);
-                flashButton.setContentDescription(getString(R.string.flash_auto));
-                break;
-            case FLASH_OFF:
-            default:
-                flashButton.setImageResource(R.drawable.ic_flash_off);
-                flashButton.setContentDescription(getString(R.string.flash_off));
-                break;
+        boolean front = lensFacing == CameraSelector.LENS_FACING_FRONT;
+        boolean supported = flashController.isFlashSupported(front, hasFlashUnit);
+        boolean enabled = flashController.isFlashEnabled(front, hasFlashUnit);
+        flashButton.setEnabled(supported);
+        flashButton.setAlpha(supported ? 1f : 0.45f);
+        flashButton.setImageResource(enabled ? R.drawable.ic_flash_on : R.drawable.ic_flash_off);
+        flashButton.setImageTintList(ColorStateList.valueOf(
+                getColor(enabled ? R.color.fg : R.color.mode_inactive)));
+        if (front) {
+            flashButton.setContentDescription(getString(R.string.screen_flash));
+        } else {
+            flashButton.setContentDescription(getString(enabled ? R.string.flash_on : R.string.flash_off));
         }
-        flashButton.setAlpha(hasFlashUnit ? 1f : 0.45f);
+    }
+
+    private void updateFrontFlashAimingState() {
+        if (frontFillBorder == null) {
+            return;
+        }
+        boolean aiming = lensFacing == CameraSelector.LENS_FACING_FRONT
+                && flashController.isFrontScreenFlashEnabled();
+        if (aiming) {
+            frontFillBorder.setFlashTintColor(currentScreenFlashTint());
+            frontFillBorder.setVisibility(View.VISIBLE);
+            if (!screenFlashPulseActive) {
+                applyWindowBrightness(flashController.startFramingBrightness(currentWindowBrightness()));
+            }
+        } else {
+            frontFillBorder.setVisibility(View.GONE);
+            if (screenFlashPulseActive) {
+                clearScreenFlashUi();
+            } else {
+                applyWindowBrightness(flashController.restoreBrightness());
+            }
+        }
+    }
+
+    private int currentScreenFlashTint() {
+        return DEFAULT_SCREEN_FLASH_TINT;
+    }
+
+    private float currentWindowBrightness() {
+        Window window = getWindow();
+        return window == null ? FlashController.BRIGHTNESS_NONE
+                : window.getAttributes().screenBrightness;
+    }
+
+    private void applyWindowBrightness(float brightness) {
+        Window window = getWindow();
+        if (window == null) {
+            return;
+        }
+        WindowManager.LayoutParams attributes = window.getAttributes();
+        if (Float.compare(attributes.screenBrightness, brightness) == 0) {
+            return;
+        }
+        attributes.screenBrightness = brightness;
+        window.setAttributes(attributes);
+    }
+
+    private void applyScreenFlashUi(long expirationTimeMillis,
+                                    ImageCapture.ScreenFlashListener listener) {
+        if (isDestroyed()) {
+            listener.onCompleted();
+            return;
+        }
+        cancelScreenFlashCallbacks();
+        screenFlashPulseActive = true;
+        int tint = currentScreenFlashTint();
+        if (frontFillBorder != null) {
+            frontFillBorder.setFlashTintColor(tint);
+            frontFillBorder.setVisibility(lensFacing == CameraSelector.LENS_FACING_FRONT
+                    && flashController.isFrontScreenFlashEnabled() ? View.VISIBLE : View.GONE);
+        }
+        applyWindowBrightness(flashController.startPulseBrightness(currentWindowBrightness()));
+        if (screenFlashOverlay != null) {
+            screenFlashOverlay.setBackgroundColor(0xFF000000 | (tint & 0x00FFFFFF));
+            screenFlashOverlay.animate().cancel();
+            screenFlashOverlay.setVisibility(View.VISIBLE);
+            screenFlashOverlay.setAlpha(0f);
+            screenFlashOverlay.animate()
+                    .alpha(1f)
+                    .setDuration(SCREEN_FLASH_FADE_IN_MS)
+                    .start();
+        }
+        Runnable complete = () -> {
+            pendingScreenFlashComplete = null;
+            listener.onCompleted();
+        };
+        pendingScreenFlashComplete = complete;
+        mainHandler.postDelayed(complete, SCREEN_FLASH_COMPLETION_DELAY_MS);
+        long timeout = Math.min(SCREEN_FLASH_MAX_TIMEOUT_MS,
+                Math.max(SCREEN_FLASH_MIN_TIMEOUT_MS,
+                        expirationTimeMillis - System.currentTimeMillis()));
+        Runnable safety = () -> {
+            pendingScreenFlashSafety = null;
+            clearScreenFlashUi();
+        };
+        pendingScreenFlashSafety = safety;
+        mainHandler.postDelayed(safety, timeout);
+    }
+
+    private void clearScreenFlashUi() {
+        if (isDestroyed()) {
+            return;
+        }
+        cancelScreenFlashCallbacks();
+        screenFlashPulseActive = false;
+        if (screenFlashOverlay != null) {
+            screenFlashOverlay.animate().cancel();
+            if (screenFlashOverlay.getVisibility() == View.VISIBLE) {
+                screenFlashOverlay.animate()
+                        .alpha(0f)
+                        .setDuration(SCREEN_FLASH_FADE_OUT_MS)
+                        .withEndAction(() -> {
+                            if (!screenFlashPulseActive && screenFlashOverlay != null) {
+                                screenFlashOverlay.setVisibility(View.GONE);
+                            }
+                        })
+                        .start();
+            } else {
+                screenFlashOverlay.setAlpha(0f);
+                screenFlashOverlay.setVisibility(View.GONE);
+            }
+        }
+        boolean aiming = lensFacing == CameraSelector.LENS_FACING_FRONT
+                && flashController.isFrontScreenFlashEnabled();
+        if (frontFillBorder != null) {
+            frontFillBorder.setVisibility(aiming ? View.VISIBLE : View.GONE);
+        }
+        applyWindowBrightness(flashController.clearPulseBrightness(aiming));
+    }
+
+    private void cancelScreenFlashCallbacks() {
+        if (pendingScreenFlashComplete != null) {
+            mainHandler.removeCallbacks(pendingScreenFlashComplete);
+            pendingScreenFlashComplete = null;
+        }
+        if (pendingScreenFlashSafety != null) {
+            mainHandler.removeCallbacks(pendingScreenFlashSafety);
+            pendingScreenFlashSafety = null;
+        }
+    }
+
+    private void releaseScreenFlashForBackground() {
+        cancelScreenFlashCallbacks();
+        screenFlashPulseActive = false;
+        if (screenFlashOverlay != null) {
+            screenFlashOverlay.animate().cancel();
+            screenFlashOverlay.setAlpha(0f);
+            screenFlashOverlay.setVisibility(View.GONE);
+        }
+        if (frontFillBorder != null) {
+            frontFillBorder.setVisibility(View.GONE);
+        }
+        applyWindowBrightness(flashController.restoreBrightness());
     }
 
     private void updateLensUi() {
@@ -1446,6 +1644,13 @@ public class MainActivity extends AppCompatActivity {
 
     private void playShutterFeedback(float flashAlpha) {
         soundHelper.playShutter();
+        boolean screenFlashActive = lensFacing == CameraSelector.LENS_FACING_FRONT
+                && flashController.isFrontScreenFlashEnabled();
+        if (screenFlashActive) {
+            shutterFlash.animate().cancel();
+            shutterFlash.setAlpha(0f);
+            return;
+        }
         shutterFlash.animate().cancel();
         shutterFlash.setAlpha(0f);
         shutterFlash.animate()
@@ -2094,6 +2299,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        releaseScreenFlashForBackground();
         hideEvStepper();
         if (burstSecondShotRunnable != null) {
             mainHandler.removeCallbacks(burstSecondShotRunnable);
