@@ -139,7 +139,9 @@ public class RevolverCylinderView extends View {
     private float activeRingRadius;
     private float topFireHitRadius;
     private float extractorStarOuterRadius;
-    private float extractorStarInnerRadius;
+    private float hubRadius;
+    private float spannerHoleOffset;
+    private float spannerHoleRadius;
     private float ejectorPinRadius;
     private float pivotRadius;
     private float indicatorDotRadius;
@@ -154,7 +156,6 @@ public class RevolverCylinderView extends View {
     // Static paths cached in onSizeChanged.
     private final Path drumSilhouettePath = new Path();
     private final Path fluteCutPath = new Path();
-    private final Path extractorStarPath = new Path();
     private final Path dialTicksPath = new Path();
     private final Path lockNotchesPath = new Path();
     private final Path topTickPath = new Path();
@@ -458,14 +459,14 @@ public class RevolverCylinderView extends View {
         activeRingRadius = chamberRadius + 2.6f * density;
         topFireHitRadius = activeRingRadius + activeRingPaint.getStrokeWidth() * 0.5f + 2f * density;
         extractorStarOuterRadius = radius * RevolverGeometry.STAR_OUTER_TO_DRUM_RATIO;
-        extractorStarInnerRadius = extractorStarOuterRadius
-                * RevolverGeometry.STAR_INNER_TO_OUTER_RATIO;
+        hubRadius = extractorStarOuterRadius * 0.80f;
         ejectorPinRadius = radius * RevolverGeometry.EJECTOR_PIN_TO_DRUM_RATIO;
         pivotRadius = Math.max(1.4f * density, radius * RevolverGeometry.EJECTOR_DOT_TO_DRUM_RATIO);
+        spannerHoleOffset = (hubRadius + ejectorPinRadius) * 0.52f;
+        spannerHoleRadius = Math.max(1.6f * density, hubRadius * 0.13f);
         indicatorDotRadius = 1.8f * density;
 
         buildDrumSilhouette();
-        buildExtractorStar();
         buildDialTicks();
         buildTopTick();
         buildChamberCoordinates();
@@ -519,22 +520,6 @@ public class RevolverCylinderView extends View {
             fluteCutPath.addCircle(cutX, cutY, scoopRadius, Path.Direction.CW);
             drumSilhouettePath.op(fluteCutPath, Path.Op.DIFFERENCE);
         }
-    }
-
-    private void buildExtractorStar() {
-        extractorStarPath.reset();
-        for (int vertex = 0; vertex < RevolverGeometry.CHAMBER_COUNT * 2; vertex++) {
-            double angle = Math.toRadians(-90f + vertex * 30f);
-            float r = (vertex & 1) == 0 ? extractorStarOuterRadius : extractorStarInnerRadius;
-            float x = centerX + (float) Math.cos(angle) * r;
-            float y = centerY + (float) Math.sin(angle) * r;
-            if (vertex == 0) {
-                extractorStarPath.moveTo(x, y);
-            } else {
-                extractorStarPath.lineTo(x, y);
-            }
-        }
-        extractorStarPath.close();
     }
 
     private void buildDialTicks() {
@@ -597,9 +582,11 @@ public class RevolverCylinderView extends View {
         canvas.drawPath(lockNotchesPath, lockNotchPaint);
         canvas.drawPath(drumSilhouettePath, drumStrokePaint);
 
-        // Six-point notched extractor star rotating over the central ejector pin.
-        canvas.drawPath(extractorStarPath, extractorFillPaint);
-        canvas.drawPath(extractorStarPath, extractorStrokePaint);
+        // Flat circular machined camera spanner-nut hub rotating over the central ejector pin.
+        canvas.drawCircle(centerX, centerY, hubRadius, extractorFillPaint);
+        canvas.drawCircle(centerX, centerY, hubRadius, extractorStrokePaint);
+        canvas.drawCircle(centerX - spannerHoleOffset, centerY, spannerHoleRadius, ejectorPinPaint);
+        canvas.drawCircle(centerX + spannerHoleOffset, centerY, spannerHoleRadius, ejectorPinPaint);
         canvas.drawCircle(centerX, centerY, ejectorPinRadius, ejectorPinPaint);
         canvas.drawCircle(centerX, centerY, pivotRadius, pivotDotPaint);
 
