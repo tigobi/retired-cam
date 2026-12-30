@@ -26,14 +26,17 @@ public final class MediaStoreSaver {
     public static final String ALBUM_PATH = Environment.DIRECTORY_PICTURES + "/RetiredCamera";
     public static final String EXIF_MAKE = "RETIRED";
     public static final String EXIF_MODEL = "CAM-480";
-    public static final String CONTACT_SHEET_STYLE_TAG = "CONTACT_SHEET";
+    public static final String COLLAGE_STYLE_TAG = "COLLAGE";
+    public static final String LEGACY_CONTACT_SHEET_STYLE_TAG = "CONTACT_SHEET";
+    public static final String COLLAGE_FILE_PREFIX = "RetiredCam_Collage_";
+    private static final String PHOTO_FILE_PREFIX = "RETIRED_";
     private static final String EXIF_DATE_PATTERN = "yyyy:MM:dd HH:mm:ss";
 
     private MediaStoreSaver() {
     }
 
     /**
-     * Saves an untagged bitmap (used for generated contact sheets).
+     * Saves an untagged bitmap without a style tag or camera EXIF block.
      */
     public static Uri save(Context context, Bitmap bitmap) throws IOException {
         Objects.requireNonNull(context, "context");
@@ -68,6 +71,23 @@ public final class MediaStoreSaver {
     public static Uri save(ContentResolver resolver, Bitmap bitmap, long timestampMillis,
                            String styleTag, String exifModel, int focalLength35mm)
             throws IOException {
+        return save(resolver, bitmap, timestampMillis, styleTag, exifModel, focalLength35mm,
+                PHOTO_FILE_PREFIX);
+    }
+
+    /**
+     * Saves an editorial collage with the dedicated RetiredCam_Collage_ filename prefix.
+     */
+    public static Uri saveCollage(Context context, Bitmap bitmap, long timestampMillis)
+            throws IOException {
+        Objects.requireNonNull(context, "context");
+        return save(context.getContentResolver(), bitmap, timestampMillis,
+                COLLAGE_STYLE_TAG, EXIF_MODEL, 0, COLLAGE_FILE_PREFIX);
+    }
+
+    private static Uri save(ContentResolver resolver, Bitmap bitmap, long timestampMillis,
+                            String styleTag, String exifModel, int focalLength35mm,
+                            String fileNamePrefix) throws IOException {
         Objects.requireNonNull(resolver, "resolver");
         Objects.requireNonNull(bitmap, "bitmap");
         if (bitmap.isRecycled()) {
@@ -76,7 +96,7 @@ public final class MediaStoreSaver {
 
         Date captureDate = new Date(timestampMillis);
         String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(captureDate);
-        String fileName = "RETIRED_" + timestamp + ".jpg";
+        String fileName = fileNamePrefix + timestamp + ".jpg";
 
         ContentValues values = new ContentValues();
         values.put(MediaStore.Images.Media.DISPLAY_NAME, fileName);

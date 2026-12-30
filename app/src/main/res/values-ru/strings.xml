@@ -82,7 +82,7 @@
         <item quantity="other">Плёнка проявлена: %1$d кадра</item>
     </plurals>
     <string name="developed_prompt_format">ПЛЁНКА ГОТОВА // КАДРОВ: %1$d</string>
-    <string name="developed_prompt_make">КОНТАКТ-ЛИСТ</string>
+    <string name="developed_prompt_make">СОБРАТЬ КОЛЛАЖ</string>
 
     <string name="camera_gr_iiix">GR IIIx · 40MM</string>
     <string name="camera_contax_t2">CONTAX T2 · 38MM</string>
@@ -97,7 +97,7 @@
     <string name="style_hard_bw">ЖЁСТКОЕ Ч/Б</string>
     <string name="style_lomo_cross">ЛОМО-КРОСС</string>
     <string name="style_double_exposure">2× КАДР</string>
-    <string name="style_contact_sheet">КОНТАКТ-ЛИСТ</string>
+    <string name="style_collage">КОЛЛАЖ</string>
     <string name="style_unknown">НЕИЗВЕСТНО</string>
 
     <string name="gallery_title">ГАЛЕРЕЯ</string>
@@ -119,17 +119,18 @@
     <string name="cd_open_external">Открыть в другом приложении</string>
     <string name="cd_gallery_photo">Снимок</string>
 
-    <string name="contact_sheet_action">ЛИСТ</string>
-    <string name="contact_sheet_select_title">ВЫБЕРИ КАДРЫ</string>
-    <string name="contact_sheet_count_format">%1$d/6</string>
-    <string name="contact_sheet_latest">ПОСЛЕДНИЕ</string>
-    <string name="contact_sheet_make">СОБРАТЬ</string>
-    <string name="contact_sheet_need_four">Выбери от 4 до 6 кадров для контакт-листа.</string>
-    <string name="contact_sheet_max_six">Максимум 6 кадров на один лист.</string>
-    <string name="contact_sheet_generating">Собираю контакт-лист…</string>
-    <string name="contact_sheet_saved">Контакт-лист сохранён в галерею</string>
-    <string name="contact_sheet_failed">Не удалось собрать контакт-лист.</string>
-    <string name="contact_sheet_header_format">RETIRED CAM // %1$s КОНТАКТ-ЛИСТ</string>
+    <string name="collage_action">КОЛЛАЖ</string>
+    <string name="collage_select_title">ВЫБЕРИ КАДРЫ</string>
+    <string name="collage_count_format">%1$d/6</string>
+    <string name="collage_latest">ПОСЛЕДНИЕ</string>
+    <string name="collage_create">СОБРАТЬ КОЛЛАЖ</string>
+    <string name="collage_need_four">Выбери 4–6 фото</string>
+    <string name="collage_max_six">Максимум 6 фото на один коллаж.</string>
+    <string name="collage_generating">Собираю коллаж…</string>
+    <string name="collage_saved">Коллаж сохранён в галерею</string>
+    <string name="collage_failed">Не удалось собрать коллаж.</string>
+    <string name="collage_theme_dark">ТЁМНЫЙ</string>
+    <string name="collage_theme_paper">БУМАГА</string>
 
     <string name="guide_title">КАК СНИМАТЬ</string>
     <string name="guide_lang_en">EN</string>

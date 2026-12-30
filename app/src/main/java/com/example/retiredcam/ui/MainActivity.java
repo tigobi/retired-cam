@@ -2282,7 +2282,7 @@ public class MainActivity extends AppCompatActivity {
                     Toast.LENGTH_SHORT).show();
             Intent intent = new Intent(this, GalleryActivity.class);
             intent.putExtra(GalleryActivity.EXTRA_DEVELOPED_COUNT, exportedCount);
-            intent.putExtra(GalleryActivity.EXTRA_CONTACT_PROMPT, true);
+            intent.putExtra(GalleryActivity.EXTRA_COLLAGE_PROMPT, true);
             startActivity(intent);
         }
     }

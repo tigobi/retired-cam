@@ -80,7 +80,7 @@
         <item quantity="other">Roll developed: %1$d frames</item>
     </plurals>
     <string name="developed_prompt_format">ROLL DEVELOPED // %1$d FRAMES</string>
-    <string name="developed_prompt_make">MAKE SHEET</string>
+    <string name="developed_prompt_make">CREATE COLLAGE</string>
 
     <string name="camera_gr_iiix">GR IIIx · 40MM</string>
     <string name="camera_contax_t2">CONTAX T2 · 38MM</string>
@@ -95,7 +95,7 @@
     <string name="style_hard_bw">HARD B&amp;W</string>
     <string name="style_lomo_cross">LOMO CROSS</string>
     <string name="style_double_exposure">DEFECT: DOUBLE EXP</string>
-    <string name="style_contact_sheet">CONTACT SHEET</string>
+    <string name="style_collage">COLLAGE</string>
     <string name="style_unknown">UNKNOWN</string>
 
     <string name="gallery_title">ROLL GALLERY</string>
@@ -117,17 +117,18 @@
     <string name="cd_open_external">Open frame in another app</string>
     <string name="cd_gallery_photo">Saved photo frame</string>
 
-    <string name="contact_sheet_action">SHEET</string>
-    <string name="contact_sheet_select_title">SELECT FRAMES</string>
-    <string name="contact_sheet_count_format">%1$d/6</string>
-    <string name="contact_sheet_latest">LATEST</string>
-    <string name="contact_sheet_make">MAKE</string>
-    <string name="contact_sheet_need_four">Select 4–6 frames for a contact sheet.</string>
-    <string name="contact_sheet_max_six">Maximum 6 frames per contact sheet.</string>
-    <string name="contact_sheet_generating">Developing contact sheet…</string>
-    <string name="contact_sheet_saved">Contact sheet saved to Roll</string>
-    <string name="contact_sheet_failed">Could not develop contact sheet.</string>
-    <string name="contact_sheet_header_format">RETIRED CAM // %1$s CONTACT SHEET</string>
+    <string name="collage_action">COLLAGE</string>
+    <string name="collage_select_title">SELECT FRAMES</string>
+    <string name="collage_count_format">%1$d/6</string>
+    <string name="collage_latest">LATEST</string>
+    <string name="collage_create">CREATE COLLAGE</string>
+    <string name="collage_need_four">Select 4–6 photos</string>
+    <string name="collage_max_six">Maximum 6 photos per collage.</string>
+    <string name="collage_generating">Developing collage…</string>
+    <string name="collage_saved">Collage saved to gallery</string>
+    <string name="collage_failed">Could not develop collage.</string>
+    <string name="collage_theme_dark">DARK</string>
+    <string name="collage_theme_paper">PAPER</string>
 
     <string name="guide_title">HOW TO SHOOT</string>
     <string name="guide_lang_en">EN</string>

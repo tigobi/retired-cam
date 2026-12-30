@@ -23,11 +23,13 @@ public final class PhotoExif {
 
     public static Metadata read(ContentResolver resolver, Uri uri, long fallbackDateMillis) {
         String rawComment = null;
+        String cameraModel = null;
         long dateMillis = fallbackDateMillis;
         try (InputStream input = resolver.openInputStream(uri)) {
             if (input != null) {
                 ExifInterface exif = new ExifInterface(input);
                 rawComment = exif.getAttribute(ExifInterface.TAG_USER_COMMENT);
+                cameraModel = exif.getAttribute(ExifInterface.TAG_MODEL);
                 String rawDate = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL);
                 if (rawDate == null || rawDate.trim().isEmpty()) {
                     rawDate = exif.getAttribute(ExifInterface.TAG_DATETIME);
@@ -48,7 +50,8 @@ public final class PhotoExif {
         } catch (IOException | RuntimeException ignored) {
             // Missing or malformed EXIF should never prevent viewing/deleting the frame.
         }
-        return new Metadata(normalizeStyleTag(rawComment), dateMillis);
+        return new Metadata(normalizeStyleTag(rawComment),
+                normalizeStyleTag(cameraModel), dateMillis);
     }
 
     /**
@@ -63,15 +66,21 @@ public final class PhotoExif {
 
     public static final class Metadata {
         private final String styleTag;
+        private final String cameraModel;
         private final long dateMillis;
 
-        public Metadata(String styleTag, long dateMillis) {
+        public Metadata(String styleTag, String cameraModel, long dateMillis) {
             this.styleTag = styleTag;
+            this.cameraModel = cameraModel;
             this.dateMillis = dateMillis;
         }
 
         public String getStyleTag() {
             return styleTag;
+        }
+
+        public String getCameraModel() {
+            return cameraModel;
         }
 
         public long getDateMillis() {

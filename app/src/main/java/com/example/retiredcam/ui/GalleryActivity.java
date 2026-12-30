@@ -34,10 +34,11 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewpager2.widget.ViewPager2;
 
 import com.example.retiredcam.R;
-import com.example.retiredcam.camera.ContactSheetGenerator;
+import com.example.retiredcam.camera.CollageGenerator;
 import com.example.retiredcam.camera.GalleryPhoto;
 import com.example.retiredcam.camera.PhotoExif;
 import com.example.retiredcam.camera.PhotoRepository;
+import com.example.retiredcam.logic.CollageTheme;
 
 import java.io.IOException;
 import java.text.SimpleDateFormat;
@@ -58,7 +59,7 @@ public class GalleryActivity extends AppCompatActivity {
     private static final String TAG = "RetiredGallery";
     private static final int GRID_COLUMNS = 3;
     public static final String EXTRA_DEVELOPED_COUNT = "extra_developed_count";
-    public static final String EXTRA_CONTACT_PROMPT = "extra_contact_prompt";
+    public static final String EXTRA_COLLAGE_PROMPT = "extra_collage_prompt";
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final List<GalleryPhoto> photos = new ArrayList<>();
@@ -67,8 +68,11 @@ public class GalleryActivity extends AppCompatActivity {
     private RecyclerView galleryGrid;
     private TextView galleryTitle;
     private TextView galleryCount;
-    private TextView gallerySheetButton;
-    private TextView galleryGenerateButton;
+    private TextView galleryCollageButton;
+    private TextView galleryCreateCollageButton;
+    private View collageActionBar;
+    private TextView collageThemeDark;
+    private TextView collageThemePaper;
     private View galleryEmpty;
     private View developedPromptBar;
     private TextView developedPromptText;
@@ -88,7 +92,8 @@ public class GalleryActivity extends AppCompatActivity {
     private Uri pendingOpenDetailUri;
     private boolean detailVisible;
     private boolean selectionMode;
-    private boolean generatingSheet;
+    private boolean generatingCollage;
+    private CollageTheme collageTheme = CollageTheme.DARK;
     private int pendingDevelopedPromptCount;
     private int developedRollFrameCount;
     private int loadGeneration;
@@ -112,8 +117,12 @@ public class GalleryActivity extends AppCompatActivity {
         applyInsets();
         registerDeleteLauncher();
 
+        collageTheme = CollageTheme.fromStoredName(getSharedPreferences(
+                CollageTheme.PREFS_NAME, MODE_PRIVATE).getString(CollageTheme.PREF_KEY, null));
+        updateCollageThemeUi();
+
         int developedCount = getIntent().getIntExtra(EXTRA_DEVELOPED_COUNT, 0);
-        boolean promptRequested = getIntent().getBooleanExtra(EXTRA_CONTACT_PROMPT, false);
+        boolean promptRequested = getIntent().getBooleanExtra(EXTRA_COLLAGE_PROMPT, false);
         if (promptRequested && developedCount > 0) {
             pendingDevelopedPromptCount = developedCount;
             developedRollFrameCount = developedCount;
@@ -158,8 +167,10 @@ public class GalleryActivity extends AppCompatActivity {
         findViewById(R.id.detailShareButton).setOnClickListener(v -> shareCurrentPhoto());
         findViewById(R.id.detailOpenButton).setOnClickListener(v -> openCurrentPhotoExternally());
         findViewById(R.id.detailDeleteButton).setOnClickListener(v -> deleteCurrentPhoto());
-        gallerySheetButton.setOnClickListener(v -> onSheetActionClicked());
-        galleryGenerateButton.setOnClickListener(v -> generateFromSelection());
+        galleryCollageButton.setOnClickListener(v -> onCollageActionClicked());
+        galleryCreateCollageButton.setOnClickListener(v -> generateFromSelection());
+        collageThemeDark.setOnClickListener(v -> setCollageTheme(CollageTheme.DARK));
+        collageThemePaper.setOnClickListener(v -> setCollageTheme(CollageTheme.PAPER));
         developedPromptButton.setOnClickListener(v -> generateFromDevelopedRoll());
         updateSelectionUi();
 
@@ -175,8 +186,11 @@ public class GalleryActivity extends AppCompatActivity {
         galleryGrid = findViewById(R.id.galleryGrid);
         galleryTitle = findViewById(R.id.galleryTitle);
         galleryCount = findViewById(R.id.galleryCount);
-        gallerySheetButton = findViewById(R.id.gallerySheetButton);
-        galleryGenerateButton = findViewById(R.id.galleryGenerateButton);
+        galleryCollageButton = findViewById(R.id.galleryCollageButton);
+        galleryCreateCollageButton = findViewById(R.id.galleryCreateCollageButton);
+        collageActionBar = findViewById(R.id.collageActionBar);
+        collageThemeDark = findViewById(R.id.collageThemeDark);
+        collageThemePaper = findViewById(R.id.collageThemePaper);
         galleryEmpty = findViewById(R.id.galleryEmpty);
         developedPromptBar = findViewById(R.id.developedPromptBar);
         developedPromptText = findViewById(R.id.developedPromptText);
@@ -324,17 +338,17 @@ public class GalleryActivity extends AppCompatActivity {
         int available = Math.min(developedRollFrameCount, photos.size());
         int count = Math.min(6, available);
         if (count < 4) {
-            Toast.makeText(this, R.string.contact_sheet_need_four, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.collage_need_four, Toast.LENGTH_SHORT).show();
             return;
         }
         List<GalleryPhoto> chosen = new ArrayList<>(photos.subList(0, count));
         hideDevelopedPrompt();
-        generateContactSheet(chosen);
+        generateCollage(chosen);
     }
 
     private void enterSelectionMode() {
         if (photos.size() < 4) {
-            Toast.makeText(this, R.string.contact_sheet_need_four, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.collage_need_four, Toast.LENGTH_SHORT).show();
             return;
         }
         hideDevelopedPrompt();
@@ -361,7 +375,7 @@ public class GalleryActivity extends AppCompatActivity {
             selectedPositions.remove(position);
         } else {
             if (selectedPositions.size() >= 6) {
-                Toast.makeText(this, R.string.contact_sheet_max_six, Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, R.string.collage_max_six, Toast.LENGTH_SHORT).show();
                 return;
             }
             selectedPositions.add(position);
@@ -370,28 +384,53 @@ public class GalleryActivity extends AppCompatActivity {
         updateSelectionUi();
     }
 
+    private void updateCollageThemeUi() {
+        int activeColor = getColor(R.color.fg);
+        int inactiveColor = getColor(R.color.mode_inactive);
+        boolean paper = collageTheme == CollageTheme.PAPER;
+        collageThemeDark.setTextColor(paper ? inactiveColor : activeColor);
+        collageThemePaper.setTextColor(paper ? activeColor : inactiveColor);
+        collageThemeDark.setBackgroundResource(paper ? 0 : R.drawable.bg_segment_active);
+        collageThemePaper.setBackgroundResource(paper ? R.drawable.bg_segment_active : 0);
+        collageThemeDark.setSelected(!paper);
+        collageThemePaper.setSelected(paper);
+    }
+
+    private void setCollageTheme(CollageTheme theme) {
+        if (theme == null || theme == collageTheme) {
+            return;
+        }
+        collageTheme = theme;
+        getSharedPreferences(CollageTheme.PREFS_NAME, MODE_PRIVATE)
+                .edit()
+                .putString(CollageTheme.PREF_KEY, theme.name())
+                .apply();
+        updateCollageThemeUi();
+    }
+
     private void updateSelectionUi() {
         boolean selectionActive = selectionMode;
         if (selectionActive) {
-            galleryTitle.setText(R.string.contact_sheet_select_title);
-            galleryCount.setText(getString(R.string.contact_sheet_count_format, selectedPositions.size()));
-            gallerySheetButton.setText(R.string.contact_sheet_latest);
-            galleryGenerateButton.setVisibility(View.VISIBLE);
-            boolean ready = selectedPositions.size() >= 4 && !generatingSheet;
-            galleryGenerateButton.setEnabled(!generatingSheet);
-            galleryGenerateButton.setAlpha(generatingSheet ? 0.35f : (ready ? 1f : 0.45f));
+            galleryTitle.setText(R.string.collage_select_title);
+            galleryCount.setText(getString(R.string.collage_count_format, selectedPositions.size()));
+            galleryCollageButton.setText(R.string.collage_latest);
+            collageActionBar.setVisibility(View.VISIBLE);
+            boolean ready = selectedPositions.size() >= 4 && !generatingCollage;
+            galleryCreateCollageButton.setEnabled(!generatingCollage);
+            galleryCreateCollageButton.setAlpha(
+                    generatingCollage ? 0.35f : (ready ? 1f : 0.45f));
         } else {
             galleryTitle.setText(R.string.gallery_title);
             galleryCount.setText(getString(R.string.gallery_count_format, photos.size()));
-            gallerySheetButton.setText(R.string.contact_sheet_action);
-            galleryGenerateButton.setVisibility(View.GONE);
+            galleryCollageButton.setText(R.string.collage_action);
+            collageActionBar.setVisibility(View.GONE);
         }
-        gallerySheetButton.setEnabled(!generatingSheet);
-        gallerySheetButton.setAlpha(generatingSheet ? 0.35f : 1f);
+        galleryCollageButton.setEnabled(!generatingCollage);
+        galleryCollageButton.setAlpha(generatingCollage ? 0.35f : 1f);
     }
 
-    private void onSheetActionClicked() {
-        if (generatingSheet) {
+    private void onCollageActionClicked() {
+        if (generatingCollage) {
             return;
         }
         if (selectionMode) {
@@ -403,16 +442,16 @@ public class GalleryActivity extends AppCompatActivity {
 
     private void generateFromLatest() {
         if (photos.size() < 4) {
-            Toast.makeText(this, R.string.contact_sheet_need_four, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.collage_need_four, Toast.LENGTH_SHORT).show();
             return;
         }
         int end = Math.min(6, photos.size());
-        generateContactSheet(new ArrayList<>(photos.subList(0, end)));
+        generateCollage(new ArrayList<>(photos.subList(0, end)));
     }
 
     private void generateFromSelection() {
         if (selectedPositions.size() < 4) {
-            Toast.makeText(this, R.string.contact_sheet_need_four, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.collage_need_four, Toast.LENGTH_SHORT).show();
             return;
         }
         List<GalleryPhoto> chosen = new ArrayList<>();
@@ -422,37 +461,39 @@ public class GalleryActivity extends AppCompatActivity {
             }
         }
         if (chosen.size() < 4 || chosen.size() > 6) {
-            Toast.makeText(this, R.string.contact_sheet_need_four, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.collage_need_four, Toast.LENGTH_SHORT).show();
             return;
         }
-        generateContactSheet(chosen);
+        generateCollage(chosen);
     }
 
-    private void generateContactSheet(List<GalleryPhoto> chosen) {
-        if (generatingSheet) {
+    private void generateCollage(List<GalleryPhoto> chosen) {
+        if (generatingCollage) {
             return;
         }
-        generatingSheet = true;
+        generatingCollage = true;
         updateSelectionUi();
-        Toast.makeText(this, R.string.contact_sheet_generating, Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, R.string.collage_generating, Toast.LENGTH_SHORT).show();
         final List<GalleryPhoto> snapshot = new ArrayList<>(chosen);
+        final CollageTheme themeSnapshot = collageTheme;
         ioExecutor.execute(() -> {
             try {
-                Uri saved = ContactSheetGenerator.generate(GalleryActivity.this, snapshot);
-                mainHandler.post(() -> onContactSheetGenerated(saved));
+                Uri saved = CollageGenerator.generate(
+                        GalleryActivity.this, snapshot, themeSnapshot);
+                mainHandler.post(() -> onCollageGenerated(saved));
             } catch (IOException | RuntimeException error) {
-                Log.e(TAG, "Contact sheet generation failed", error);
-                mainHandler.post(this::onContactSheetFailed);
+                Log.e(TAG, "Collage generation failed", error);
+                mainHandler.post(this::onCollageFailed);
             }
         });
     }
 
-    private void onContactSheetGenerated(Uri uri) {
+    private void onCollageGenerated(Uri uri) {
         if (isDestroyed()) {
             return;
         }
-        generatingSheet = false;
-        Toast.makeText(this, R.string.contact_sheet_saved, Toast.LENGTH_SHORT).show();
+        generatingCollage = false;
+        Toast.makeText(this, R.string.collage_saved, Toast.LENGTH_SHORT).show();
         if (selectionMode) {
             exitSelectionMode();
         } else {
@@ -462,13 +503,13 @@ public class GalleryActivity extends AppCompatActivity {
         loadPhotos();
     }
 
-    private void onContactSheetFailed() {
+    private void onCollageFailed() {
         if (isDestroyed()) {
             return;
         }
-        generatingSheet = false;
+        generatingCollage = false;
         updateSelectionUi();
-        Toast.makeText(this, R.string.contact_sheet_failed, Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, R.string.collage_failed, Toast.LENGTH_SHORT).show();
     }
 
     private void openDetail(int position) {

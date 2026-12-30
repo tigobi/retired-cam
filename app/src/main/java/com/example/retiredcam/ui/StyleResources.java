@@ -44,8 +44,9 @@ public final class StyleResources {
         if (cleaned.isEmpty()) {
             return context.getString(R.string.style_unknown);
         }
-        if (MediaStoreSaver.CONTACT_SHEET_STYLE_TAG.equals(cleaned)) {
-            return context.getString(R.string.style_contact_sheet);
+        if (MediaStoreSaver.COLLAGE_STYLE_TAG.equals(cleaned)
+                || MediaStoreSaver.LEGACY_CONTACT_SHEET_STYLE_TAG.equals(cleaned)) {
+            return context.getString(R.string.style_collage);
         }
         FilmStyle mapped = FilmStyle.fromStoredName(cleaned);
         if (mapped == null) {
