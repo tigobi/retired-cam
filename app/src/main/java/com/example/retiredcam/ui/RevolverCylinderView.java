@@ -90,6 +90,8 @@ public class RevolverCylinderView extends View {
     private final Random random = new Random();
 
     private float angleDeg;
+    private float deviceRotationDeg;
+    private ValueAnimator deviceRotationAnimator;
     private float angularVelocityDegPerSec;
     private int motionMode = MODE_IDLE;
     private float motionStartAngle;
@@ -306,6 +308,27 @@ public class RevolverCylinderView extends View {
             spentPrimers[i] = false;
         }
         invalidate();
+    }
+
+    /**
+     * Counter-rotates upright cartridge labels in sync with the landscape UI (0, +90 or -90).
+     * Runs a 180ms ValueAnimator and keeps onDraw allocation-free.
+     */
+    public void setDeviceRotationDeg(float targetDeg) {
+        if (deviceRotationAnimator != null) {
+            deviceRotationAnimator.cancel();
+            deviceRotationAnimator = null;
+        }
+        if (Float.compare(deviceRotationDeg, targetDeg) == 0) {
+            return;
+        }
+        deviceRotationAnimator = ValueAnimator.ofFloat(deviceRotationDeg, targetDeg);
+        deviceRotationAnimator.setDuration(180L);
+        deviceRotationAnimator.addUpdateListener(animation -> {
+            deviceRotationDeg = (float) animation.getAnimatedValue();
+            invalidate();
+        });
+        deviceRotationAnimator.start();
     }
 
     public void setShutterEnabled(boolean enabled) {
@@ -612,9 +635,10 @@ public class RevolverCylinderView extends View {
             canvas.drawCircle(0f, 0f, activeRingRadius, activeRingPaint);
         }
 
-        // Counter-rotate around the chamber centre so camera codes stay perfectly upright.
+        // Counter-rotate around the chamber centre so camera codes stay upright in both
+        // portrait and counter-rotated landscape UI.
         canvas.save();
-        canvas.rotate(RevolverPhysics.uprightLabelRotationDeg(drawAngle));
+        canvas.rotate(RevolverPhysics.uprightLabelRotationDeg(drawAngle) + deviceRotationDeg);
         FilmStyle style = chamberStyles[index];
         if (style != null) {
             labelPaint.setColor(active ? COLOR_LABEL_LIVE_ACTIVE : COLOR_LABEL_LIVE_INACTIVE);
@@ -1058,6 +1082,10 @@ public class RevolverCylinderView extends View {
     protected void onDetachedFromWindow() {
         cancelCallbacksForInteraction();
         resetTopChamberPressImmediately();
+        if (deviceRotationAnimator != null) {
+            deviceRotationAnimator.cancel();
+            deviceRotationAnimator = null;
+        }
         motionMode = MODE_IDLE;
         angularVelocityDegPerSec = 0f;
         super.onDetachedFromWindow();

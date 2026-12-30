@@ -14,7 +14,6 @@ import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
-import android.graphics.Typeface;
 import android.util.Log;
 
 import com.example.retiredcam.logic.BitmapUtils;
@@ -25,9 +24,6 @@ import com.example.retiredcam.logic.HighlightBloomStyle;
 import com.example.retiredcam.logic.ResolutionPreset;
 
 import java.io.File;
-import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Random;
 
@@ -98,7 +94,7 @@ public final class FilmProcessor {
             }
             framed = frameBitmap(source, rotationDegrees, mirrorHorizontally,
                     style.getAspectRatio(), preset, style);
-            Bitmap result = applyOptics(framed, style);
+            Bitmap result = applyOptics(framed, style, System.currentTimeMillis());
             framed = null;
             return result;
         } finally {
@@ -112,6 +108,15 @@ public final class FilmProcessor {
      */
     public Bitmap processJpeg(byte[] jpegBytes, int rotationDegrees, boolean mirrorHorizontally,
                               FilmStyle style, ResolutionPreset preset) {
+        return processJpeg(jpegBytes, rotationDegrees, mirrorHorizontally, style, preset,
+                System.currentTimeMillis());
+    }
+
+    /**
+     * Fast capture entry point with the capture timestamp used by retro date/time stamps.
+     */
+    public Bitmap processJpeg(byte[] jpegBytes, int rotationDegrees, boolean mirrorHorizontally,
+                              FilmStyle style, ResolutionPreset preset, long captureTimeMillis) {
         Objects.requireNonNull(jpegBytes, "jpegBytes");
         Objects.requireNonNull(style, "style");
         Objects.requireNonNull(preset, "preset");
@@ -130,7 +135,7 @@ public final class FilmProcessor {
                     style.getAspectRatio(), preset, style);
             recycleBitmap(decoded);
             decoded = null;
-            Bitmap result = applyOptics(framed, style);
+            Bitmap result = applyOptics(framed, style, captureTimeMillis);
             framed = null;
             return result;
         } finally {
@@ -341,7 +346,7 @@ public final class FilmProcessor {
         return new ColorMatrixColorFilter(new ColorMatrix(matrix));
     }
 
-    private Bitmap applyOptics(Bitmap framed, FilmStyle style) {
+    private Bitmap applyOptics(Bitmap framed, FilmStyle style, long captureTimeMillis) {
         switch (style) {
             case GR_IIIX:
                 applyVignette(framed, 0.18f, 0.36f);
@@ -351,7 +356,7 @@ public final class FilmProcessor {
                 applyVignette(framed, 0.14f, 0.40f);
                 applyGrain(framed, 0.030f, false);
                 applyHighlightBloom(framed, HighlightBloomStyle.WARM_PRO_MIST);
-                drawDateStamp(framed, FilmStyle.DateStampStyle.QUARTZ);
+                RetroStampRenderer.draw(framed, FilmStyle.CONTAX_T2, captureTimeMillis);
                 return framed;
             case POLAROID_SX70:
                 applyVignette(framed, 0.22f, 0.30f);
@@ -367,7 +372,7 @@ public final class FilmProcessor {
                 applyVignette(framed, 0.08f, 0.48f);
                 applyGrain(framed, 0.022f, true);
                 applyHighlightBloom(framed, HighlightBloomStyle.CCD_SPECULAR);
-                drawDateStamp(framed, FilmStyle.DateStampStyle.DIGITAL);
+                RetroStampRenderer.draw(framed, FilmStyle.CCD_2005, captureTimeMillis);
                 return framed;
             case HOLGA_2X:
             default:
@@ -586,34 +591,6 @@ public final class FilmProcessor {
         leak.setShader(gradient);
         leak.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SCREEN));
         canvas.drawRect(0f, 0f, width, height, leak);
-    }
-
-    private void drawDateStamp(Bitmap output, FilmStyle.DateStampStyle dateStampStyle) {
-        if (dateStampStyle == FilmStyle.DateStampStyle.NONE) {
-            return;
-        }
-        String pattern = dateStampStyle == FilmStyle.DateStampStyle.DIGITAL
-                ? "yyyy/MM/dd" : "''yy MM dd";
-        int color = dateStampStyle == FilmStyle.DateStampStyle.DIGITAL
-                ? 0xFFFFB020 : 0xFFFF7A1A;
-        int glowColor = dateStampStyle == FilmStyle.DateStampStyle.DIGITAL
-                ? 0xCCFFB020 : 0x99FF7A1A;
-        String date = new SimpleDateFormat(pattern, Locale.US).format(new Date());
-        float scale = resolutionScale(output.getWidth(), output.getHeight());
-        Canvas canvas = new Canvas(output);
-        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        paint.setColor(color);
-        paint.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
-        paint.setTextSize(Math.max(16f * scale, output.getWidth() * 0.040f));
-        paint.setTextAlign(Paint.Align.RIGHT);
-        paint.setShadowLayer((dateStampStyle == FilmStyle.DateStampStyle.DIGITAL
-                ? 4f : 6f) * scale, 0f, 0f, glowColor);
-
-        float paddingX = output.getWidth() * 0.035f;
-        float paddingY = output.getHeight() * 0.032f;
-        Paint.FontMetrics metrics = paint.getFontMetrics();
-        float baseline = output.getHeight() - paddingY - metrics.descent;
-        canvas.drawText(date, output.getWidth() - paddingX, baseline, paint);
     }
 
     private static int[] pixels(Bitmap bitmap) {

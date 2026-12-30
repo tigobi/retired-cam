@@ -33,6 +33,7 @@ import android.util.SizeF;
 import android.view.Display;
 import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
+import android.view.OrientationEventListener;
 import android.view.Surface;
 import android.view.View;
 import android.view.Window;
@@ -85,6 +86,7 @@ import com.example.retiredcam.camera.RollStore;
 import com.example.retiredcam.logic.AutoBurstController;
 import com.example.retiredcam.logic.CameraAspectRatio;
 import com.example.retiredcam.logic.ChamberManager;
+import com.example.retiredcam.logic.DeviceOrientationMapper;
 import com.example.retiredcam.logic.FilmStyle;
 import com.example.retiredcam.logic.FlashController;
 import com.example.retiredcam.logic.FocalLengthMapper;
@@ -116,6 +118,7 @@ public class MainActivity extends AppCompatActivity {
     private static final long SCREEN_FLASH_FADE_OUT_MS = 120L;
     private static final long SCREEN_FLASH_MIN_TIMEOUT_MS = 800L;
     private static final long SCREEN_FLASH_MAX_TIMEOUT_MS = 3000L;
+    private static final long ORIENTATION_ANIMATION_MS = 180L;
     private static final int MAX_PENDING_CAPTURE_JOBS = 12;
     private static final String STATE_PREFS = ResolutionPreset.PREFS_NAME;
     private static final String KEY_FRAME_COUNTER = "frame_counter";
@@ -142,6 +145,7 @@ public class MainActivity extends AppCompatActivity {
     private ImageButton flashButton;
     private ImageButton lensButton;
     private ImageButton helpButton;
+    private View thumbnailContainer;
     private ImageView thumbnailButton;
     private TextView hudResolution;
     private TextView hudFrameCounter;
@@ -168,6 +172,7 @@ public class MainActivity extends AppCompatActivity {
     private final Runnable evStepperCollapseRunnable = this::hideEvStepper;
     private final ColorFilter[] previewFilters = new ColorFilter[FilmStyle.values().length];
     private final AutoBurstController autoBurstController = new AutoBurstController();
+    private final DeviceOrientationMapper orientationMapper = new DeviceOrientationMapper();
     private final AtomicInteger pendingCaptureJobs = new AtomicInteger();
     private final FlashController flashController = new FlashController();
     private final ImageCapture.ScreenFlash screenFlash = new ImageCapture.ScreenFlash() {
@@ -225,6 +230,8 @@ public class MainActivity extends AppCompatActivity {
     private float currentZoomRatio = 1.0f;
     private boolean isCapturing;
     private int captureGeneration;
+    private int appliedSnappedOrientation = DeviceOrientationMapper.PORTRAIT;
+    private OrientationEventListener orientationListener;
     private boolean permissionRequestedThisSession;
     private boolean permissionPanelVisible;
 
@@ -340,6 +347,9 @@ public class MainActivity extends AppCompatActivity {
             rollCount = rollStore.count();
             updateModeUi();
         }
+        if (orientationListener != null) {
+            orientationListener.enable();
+        }
         updateShutterEnabled();
         updateFrontFlashAimingState();
     }
@@ -347,6 +357,9 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        if (orientationListener != null) {
+            orientationListener.disable();
+        }
         hideEvStepper();
         cancelPendingAutoBurst();
         releaseScreenFlashForBackground();
@@ -402,7 +415,8 @@ public class MainActivity extends AppCompatActivity {
         modeToggleButton = findViewById(R.id.modeToggleButton);
         developButton = findViewById(R.id.developButton);
         rollCounterBadge = findViewById(R.id.rollCounterBadge);
-        findViewById(R.id.thumbnailContainer).setClipToOutline(true);
+        thumbnailContainer = findViewById(R.id.thumbnailContainer);
+        thumbnailContainer.setClipToOutline(true);
         focusReticleView = findViewById(R.id.focusReticleView);
         revolverView = findViewById(R.id.revolverView);
     }
@@ -430,6 +444,18 @@ public class MainActivity extends AppCompatActivity {
         hudResolution.setOnClickListener(v -> cycleResolutionPreset());
         shoulderReloadButton.setOnClickListener(v -> requestReload());
         thumbnailButton.setOnClickListener(v -> openGallery());
+        orientationListener = new OrientationEventListener(this) {
+            @Override
+            public void onOrientationChanged(int orientation) {
+                if (orientation == ORIENTATION_UNKNOWN) {
+                    return;
+                }
+                int snapped = orientationMapper.onOrientationChanged(orientation);
+                if (snapped != appliedSnappedOrientation) {
+                    applyDeviceOrientation(snapped);
+                }
+            }
+        };
         permissionAction.setOnClickListener(v -> onPermissionActionClicked());
         hudExposure.setOnClickListener(v -> toggleEvStepper());
         hudZoom.setOnClickListener(v -> cycleZoom());
@@ -474,6 +500,37 @@ public class MainActivity extends AppCompatActivity {
                 cancelPendingAutoBurst();
             }
         });
+    }
+
+    /**
+     * Counter-rotates the floating controls and drum hit-test labels while keeping the top bar,
+     * hero header and previewFrame physically locked to the portrait window. Capture target
+     * rotation follows the snapped device orientation so landscape photos save upright.
+     */
+    private void applyDeviceOrientation(int snappedAngle) {
+        appliedSnappedOrientation = snappedAngle;
+        hideEvStepper();
+        float uiRotation = DeviceOrientationMapper.uiRotationForSnappedAngle(snappedAngle);
+        animateControlRotation(flashButton, uiRotation);
+        animateControlRotation(helpButton, uiRotation);
+        animateControlRotation(thumbnailContainer, uiRotation);
+        animateControlRotation(lensButton, uiRotation);
+        animateControlRotation(hudExposure, uiRotation);
+        animateControlRotation(hudZoom, uiRotation);
+        if (revolverView != null) {
+            revolverView.setDeviceRotationDeg(uiRotation);
+        }
+        if (imageCapture != null) {
+            imageCapture.setTargetRotation(
+                    DeviceOrientationMapper.surfaceRotationForSnappedAngle(snappedAngle));
+        }
+    }
+
+    private static void animateControlRotation(View view, float rotationDeg) {
+        if (view == null) {
+            return;
+        }
+        view.animate().rotation(rotationDeg).setDuration(ORIENTATION_ANIMATION_MS).start();
     }
 
     private void configureHeroCylinderLayout() {
@@ -887,19 +944,21 @@ public class MainActivity extends AppCompatActivity {
         }
         ResolutionSelector previewSelector = createResolutionSelector(ResolutionPreset.P1080);
         ResolutionSelector captureSelector = createResolutionSelector(resolutionPreset);
-        int targetRotation = currentDisplayRotation();
+        int previewRotation = currentDisplayRotation();
+        int captureRotation = DeviceOrientationMapper.surfaceRotationForSnappedAngle(
+                orientationMapper.getSnappedAngle());
 
         cameraProvider.unbindAll();
         clearCameraReferences();
 
         boolean bound = tryBindUseCases(
-                lensFacing, previewSelector, captureSelector, targetRotation);
+                lensFacing, previewSelector, captureSelector, previewRotation, captureRotation);
         if (!bound && lensFacing == CameraSelector.LENS_FACING_FRONT) {
             Toast.makeText(this, R.string.front_camera_unavailable, Toast.LENGTH_SHORT).show();
             lensFacing = CameraSelector.LENS_FACING_BACK;
             updateLensUi();
             bound = tryBindUseCases(
-                    lensFacing, previewSelector, captureSelector, targetRotation);
+                    lensFacing, previewSelector, captureSelector, previewRotation, captureRotation);
         }
 
         cameraBindingInProgress = false;
@@ -955,20 +1014,21 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private boolean tryBindUseCases(int facing, ResolutionSelector previewSelector,
-                                    ResolutionSelector captureSelector, int targetRotation) {
+                                    ResolutionSelector captureSelector,
+                                    int previewRotation, int captureRotation) {
         if (cameraProvider == null) {
             return false;
         }
         Preview preview = new Preview.Builder()
                 .setResolutionSelector(previewSelector)
-                .setTargetRotation(targetRotation)
+                .setTargetRotation(previewRotation)
                 .build();
         preview.setSurfaceProvider(previewView.getSurfaceProvider());
 
         ImageCapture capture = new ImageCapture.Builder()
                 .setResolutionSelector(captureSelector)
                 .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                .setTargetRotation(targetRotation)
+                .setTargetRotation(captureRotation)
                 .build();
         CameraSelector cameraSelector = facing == CameraSelector.LENS_FACING_FRONT
                 ? CameraSelector.DEFAULT_FRONT_CAMERA
@@ -1903,7 +1963,7 @@ public class MainActivity extends AppCompatActivity {
         try {
             processed = filmProcessor.processJpeg(
                     frame.bytes, frame.rotationDegrees, request.mirrorHorizontally,
-                    request.style, request.preset);
+                    request.style, request.preset, request.captureTimeMillis);
             deliverProcessed(processed, request.style, request);
         } catch (IOException error) {
             Log.e(TAG, "Unable to save photo", error);

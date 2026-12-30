@@ -3,21 +3,33 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
+    <!-- Minimal camera body with top viewfinder hump. -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="@color/fg"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="1.7"
-        android:pathData="M4,12 A8,8 0 0 1 20,12 M20,7 L20,12 L15,12" />
+        android:strokeWidth="1.6"
+        android:pathData="M4,8 H7 L8.5,6 H15.5 L17,8 H20 A2,2 0 0 1 22,10 V18 A2,2 0 0 1 20,20 H4 A2,2 0 0 1 2,18 V10 A2,2 0 0 1 4,8 Z" />
+    <!-- Opposing curved circular arrows around the lens axis. -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="@color/fg"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="1.7"
-        android:pathData="M20,12 A8,8 0 0 1 4,12 M4,17 L4,12 L9,12" />
+        android:strokeWidth="1.6"
+        android:pathData="M8.45,13.38 A3.6,3.6 0 0 1 15.38,12.77" />
     <path
         android:fillColor="@color/fg"
-        android:pathData="M12,9.4 A2.6,2.6 0 1 0 12,14.6 A2.6,2.6 0 1 0 12,9.4 Z" />
+        android:pathData="M15.89,14.18 L14.58,13.06 L16.18,12.48 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="@color/fg"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.6"
+        android:pathData="M15.55,14.63 A3.6,3.6 0 0 1 8.62,15.23" />
+    <path
+        android:fillColor="@color/fg"
+        android:pathData="M8.10,13.82 L9.42,14.94 L7.82,15.52 Z" />
 </vector>
