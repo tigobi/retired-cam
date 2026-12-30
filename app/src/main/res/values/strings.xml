@@ -153,8 +153,8 @@
     <string name="guide_item_3_title">INSTANT &amp; FILM 12</string>
     <string name="guide_item_3_body">INSTANT saves straight to your gallery. FILM 12 holds up to 12 hidden frames until you tap DEVELOP.</string>
     <string name="guide_item_4_title">OPTICS, FLASH &amp; KEYS</string>
-    <string name="guide_item_4_body">Tap resolution in the top bar for 480P/720P/1080P. Front flash lights the screen frame and pulses on capture. Volume keys also fire the shutter.</string>
+    <string name="guide_item_4_body">Tap resolution or aspect ratio (4:3, 3:2, 1:1) in the top bar. Tap the focal readout to zoom smoothly. Front flash lights the screen frame; volume keys fire the shutter.</string>
     <string name="guide_item_5_title">RELOAD &amp; COLLAGE</string>
-    <string name="guide_item_5_body">RELOAD shuffles chambers and resets spent primers. In the gallery, long-press to select photos for batch share, delete, or dark/paper collages.</string>
+    <string name="guide_item_5_body">Tap the center hub of the drum to shuffle chambers and reset spent primers. In the gallery, long-press and drag to select photos for batch share, delete, or dark/paper collages.</string>
     <string name="guide_dismiss">GOT IT</string>
 </resources>
