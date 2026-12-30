@@ -30,6 +30,7 @@
     <string name="save_failed">Could not save photo.</string>
     <string name="processing_failed">Could not develop photo.</string>
     <string name="flash_unavailable">Flash unavailable on this lens.</string>
+    <string name="screen_flash">Screen flash</string>
 
     <string name="hud_resolution">480P</string>
     <string name="hud_mode_instant">INSTANT</string>
@@ -122,7 +123,7 @@
     <string name="contact_sheet_failed">Could not develop contact sheet.</string>
     <string name="contact_sheet_header_format">RETIRED CAM // %1$s CONTACT SHEET</string>
 
-    <string name="guide_title">FIELD GUIDE</string>
+    <string name="guide_title">HOW TO SHOOT</string>
     <string name="guide_lang_en">EN</string>
     <string name="guide_lang_ru">RU</string>
     <string name="guide_language_toggle_desc">Switch guide language between English and Russian</string>
@@ -131,15 +132,15 @@
     <string name="guide_num_03">03</string>
     <string name="guide_num_04">04</string>
     <string name="guide_num_05">05</string>
-    <string name="guide_item_1_title">REVOLVER SHUTTER</string>
-    <string name="guide_item_1_body">Tap the highlighted top cartridge to shoot; swipe the drum to spin; tap a side cartridge to select it.</string>
-    <string name="guide_item_2_title">LIVE vs BLIND</string>
-    <string name="guide_item_2_body">LIVE shows style codes and a live filter: 2× takes a second exposure with a ghost of the first. BLIND hides styles and jumps randomly; 2× fires a rapid double-burst.</string>
-    <string name="guide_item_3_title">INSTANT vs ROLL 12</string>
-    <string name="guide_item_3_body">INSTANT saves immediately; ROLL 12 shoots a 12-frame blind roll until you tap DEVELOP.</string>
-    <string name="guide_item_4_title">RESOLUTION &amp; CONTROLS</string>
-    <string name="guide_item_4_body">Tap the resolution readout in the top bar to switch between 480P, 720P, and 1080P. Use the volume buttons as a hardware shutter.</string>
+    <string name="guide_item_1_title">DRUM &amp; SHUTTER</string>
+    <string name="guide_item_1_body">Tap the top chamber to shoot. Swipe the drum to spin, or tap a side cartridge to load it.</string>
+    <string name="guide_item_2_title">LIVE &amp; BLIND</string>
+    <string name="guide_item_2_body">LIVE shows camera codes, native focal length, and live preview; 2× overlays the first shot to frame the second. BLIND hides everything, spins randomly, and fires 2× as a quick pair.</string>
+    <string name="guide_item_3_title">INSTANT &amp; FILM 12</string>
+    <string name="guide_item_3_body">INSTANT saves straight to your gallery. FILM 12 holds up to 12 hidden frames until you tap DEVELOP.</string>
+    <string name="guide_item_4_title">OPTICS, FLASH &amp; KEYS</string>
+    <string name="guide_item_4_body">Tap resolution in the top bar for 480P/720P/1080P. Front flash lights the screen frame and pulses on capture. Volume keys also fire the shutter.</string>
     <string name="guide_item_5_title">RELOAD &amp; CONTACT SHEET</string>
-    <string name="guide_item_5_body">RELOAD shuffles chambers, resets primers and cancels a pending 2× shot; open the gallery to build 35mm contact sheets.</string>
+    <string name="guide_item_5_body">RELOAD shuffles chambers, resets spent primers, and cancels an unfinished 2× shot. Open the gallery to build 35mm contact sheets.</string>
     <string name="guide_dismiss">GOT IT</string>
 </resources>

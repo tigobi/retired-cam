@@ -560,8 +560,12 @@ public class MainActivity extends AppCompatActivity {
 
     private void updateGuideLanguageUi(TextView langEn, TextView langRu) {
         boolean russian = LocaleManager.LANG_RU.equals(LocaleManager.currentLanguage(this));
-        langEn.setTextColor(getColor(russian ? R.color.mode_inactive : R.color.accent));
-        langRu.setTextColor(getColor(russian ? R.color.accent : R.color.mode_inactive));
+        langEn.setTextColor(getColor(russian ? R.color.mode_inactive : R.color.fg));
+        langRu.setTextColor(getColor(russian ? R.color.fg : R.color.mode_inactive));
+        langEn.setBackgroundResource(russian ? 0 : R.drawable.bg_segment_active);
+        langRu.setBackgroundResource(russian ? R.drawable.bg_segment_active : 0);
+        langEn.setSelected(!russian);
+        langRu.setSelected(russian);
     }
 
     private void updateLivePreview() {

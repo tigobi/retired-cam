@@ -36,49 +36,44 @@
                     android:id="@+id/guideLanguageToggle"
                     android:layout_width="wrap_content"
                     android:layout_height="34dp"
-                    android:background="@drawable/bg_shoulder_toggle"
+                    android:background="@drawable/bg_control"
                     android:clickable="true"
                     android:contentDescription="@string/guide_language_toggle_desc"
                     android:focusable="true"
                     android:foreground="?attr/selectableItemBackground"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp">
+                    android:padding="2dp">
 
                     <TextView
                         android:id="@+id/guideLangEn"
                         android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
+                        android:layout_height="match_parent"
+                        android:background="@drawable/bg_segment_active"
                         android:fontFamily="monospace"
+                        android:gravity="center"
                         android:includeFontPadding="false"
-                        android:letterSpacing="0.04"
+                        android:letterSpacing="0.03"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="8dp"
                         android:text="@string/guide_lang_en"
-                        android:textColor="@color/mode_inactive"
-                        android:textSize="11sp"
+                        android:textColor="@color/fg"
+                        android:textSize="10sp"
                         android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="5dp"
-                        android:layout_marginEnd="5dp"
-                        android:fontFamily="monospace"
-                        android:includeFontPadding="false"
-                        android:text="@string/mode_divider"
-                        android:textColor="@color/mode_inactive"
-                        android:textSize="11sp" />
 
                     <TextView
                         android:id="@+id/guideLangRu"
                         android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
+                        android:layout_height="match_parent"
                         android:fontFamily="monospace"
+                        android:gravity="center"
                         android:includeFontPadding="false"
-                        android:letterSpacing="0.04"
+                        android:letterSpacing="0.03"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="8dp"
                         android:text="@string/guide_lang_ru"
-                        android:textColor="@color/accent"
-                        android:textSize="11sp"
+                        android:textColor="@color/mode_inactive"
+                        android:textSize="10sp"
                         android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>
