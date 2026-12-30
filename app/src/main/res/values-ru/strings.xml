@@ -107,10 +107,15 @@
     <string name="gallery_style_format">СТИЛЬ // %1$s</string>
     <string name="gallery_style_placeholder">СТИЛЬ // —</string>
     <string name="gallery_date_placeholder">----/--/-- --:--</string>
-    <string name="gallery_share">ПОДЕЛИТЬСЯ</string>
+    <string name="gallery_share">ОТПРАВИТЬ</string>
     <string name="gallery_delete">УДАЛИТЬ</string>
+    <string name="gallery_select">ВЫБРАТЬ</string>
+    <string name="gallery_cancel" tools:ignore="ButtonCase">ОТМЕНА</string>
+    <string name="gallery_selected_count_format" tools:ignore="PluralsCandidate">ВЫБРАНО: %d</string>
+    <string name="gallery_deleted_single">Фото удалено</string>
+    <string name="gallery_deleted_multiple" tools:ignore="PluralsCandidate">Удалено фото: %d</string>
     <string name="gallery_open">ОТКРЫТЬ</string>
-    <string name="gallery_share_chooser">Поделиться фото</string>
+    <string name="gallery_share_chooser">Отправить фото</string>
     <string name="gallery_delete_failed">Не удалось удалить кадр.</string>
     <string name="gallery_share_failed">Не удалось поделиться.</string>
     <string name="gallery_open_failed">Нет приложения для просмотра фото.</string>
@@ -119,13 +124,14 @@
     <string name="cd_open_external">Открыть в другом приложении</string>
     <string name="cd_gallery_photo">Снимок</string>
 
+    <string name="delete_dialog_title_single">УДАЛИТЬ ФОТО?</string>
+    <string name="delete_dialog_title_multiple">УДАЛИТЬ ФОТО?</string>
+    <string name="delete_dialog_body_single">Это фото будет навсегда удалено с устройства.</string>
+    <string name="delete_dialog_body_multiple" tools:ignore="PluralsCandidate">Удалить выбранные фото (%d) навсегда с устройства?</string>
+
     <string name="collage_action">КОЛЛАЖ</string>
-    <string name="collage_select_title">ВЫБЕРИ КАДРЫ</string>
-    <string name="collage_count_format">%1$d/6</string>
-    <string name="collage_latest">ПОСЛЕДНИЕ</string>
     <string name="collage_create">СОБРАТЬ КОЛЛАЖ</string>
     <string name="collage_need_four">Выбери 4–6 фото</string>
-    <string name="collage_max_six">Максимум 6 фото на один коллаж.</string>
     <string name="collage_generating">Собираю коллаж…</string>
     <string name="collage_saved">Коллаж сохранён в галерею</string>
     <string name="collage_failed">Не удалось собрать коллаж.</string>
@@ -144,12 +150,12 @@
     <string name="guide_item_1_title">БАРАБАН И СПУСК</string>
     <string name="guide_item_1_body">Нажми на верхнюю камору, чтобы снять. Крути барабан свайпом или тапни по соседнему патрону.</string>
     <string name="guide_item_2_title">АВТО И ФИКС</string>
-    <string name="guide_item_2_body">«АВТО» прокручивает барабан на следующую камеру после каждого кадра. «ФИКС» закрепляет текущую камеру для быстрой серии — переключить её вручную можно в любой момент.</string>
+    <string name="guide_item_2_body">«АВТО» прокручивает барабан после каждого кадра. «ФИКС» закрепляет камеру для быстрой серии — переключить её вручную можно в любой момент. HOLGA 2× автоматически снимает двойную экспозицию.</string>
     <string name="guide_item_3_title">СРАЗУ И ПЛЁНКА 12</string>
     <string name="guide_item_3_body">«СРАЗУ» сохраняет фото прямо в галерею. «ПЛЁНКА 12» прячет до 12 кадров, пока ты не нажмёшь «ПРОЯВИТЬ».</string>
     <string name="guide_item_4_title">ОПТИКА, ВСПЫШКА И КНОПКИ</string>
     <string name="guide_item_4_body">Тапни по разрешению сверху для 480P/720P/1080P. Фронтальная вспышка подсвечивает экран и даёт импульс при съёмке. Кнопки громкости работают как спуск.</string>
     <string name="guide_item_5_title">ПЕРЕЗАРЯД И КОЛЛАЖ</string>
-    <string name="guide_item_5_body">«ПЕРЕЗАРЯД» перемешивает каморы, сбрасывает отстрелянные гильзы и отменяет незавершённый кадр 2×. В галерее можно собрать коллаж на тёмном или бумажном фоне.</string>
+    <string name="guide_item_5_body">«ПЕРЕЗАРЯД» перемешивает каморы и сбрасывает отстрелянные гильзы. В галерее зажми фото для массовой отправки, удаления или сборки коллажа.</string>
     <string name="guide_dismiss">ПОНЯТНО</string>
 </resources>

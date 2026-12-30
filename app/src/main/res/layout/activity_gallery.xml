@@ -56,14 +56,12 @@
             android:textColor="@color/fg_muted" />
 
         <TextView
-            android:id="@+id/galleryCollageButton"
-            style="@style/GalleryActionButton"
+            android:id="@+id/gallerySelectButton"
+            style="@style/GalleryTopActionButton"
             android:layout_width="wrap_content"
-            android:layout_height="44dp"
+            android:layout_height="34dp"
             android:layout_marginStart="6dp"
-            android:paddingStart="9dp"
-            android:paddingEnd="9dp"
-            android:text="@string/collage_action" />
+            android:text="@string/gallery_select" />
     </LinearLayout>
 
     <LinearLayout
@@ -109,7 +107,7 @@
         android:clipToPadding="false"
         android:padding="6dp"
         android:scrollbars="none"
-        app:layout_constraintBottom_toTopOf="@id/collageActionBar"
+        app:layout_constraintBottom_toTopOf="@id/gallerySelectionBar"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/developedPromptBar" />
@@ -132,82 +130,134 @@
         app:layout_constraintTop_toBottomOf="@id/developedPromptBar" />
 
     <LinearLayout
-        android:id="@+id/collageActionBar"
+        android:id="@+id/gallerySelectionBar"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:background="@drawable/bg_panel"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="16dp"
-        android:paddingTop="8dp"
-        android:paddingEnd="16dp"
-        android:paddingBottom="8dp"
+        android:background="@drawable/bg_gallery_selection_bar"
+        android:orientation="vertical"
+        android:paddingStart="10dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="10dp"
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent">
 
         <LinearLayout
-            android:id="@+id/collageThemeToggle"
-            android:layout_width="wrap_content"
+            android:id="@+id/collageInlineBar"
+            android:layout_width="match_parent"
             android:layout_height="34dp"
-            android:background="@drawable/bg_control"
+            android:layout_marginBottom="8dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:padding="2dp">
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/collageThemeToggle"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:background="@drawable/bg_control"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="2dp">
+
+                <TextView
+                    android:id="@+id/collageThemeDark"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/bg_segment_active"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:fontFamily="monospace"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="0.03"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:text="@string/collage_theme_dark"
+                    android:textColor="@color/fg"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/collageThemePaper"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:fontFamily="monospace"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="0.03"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:text="@string/collage_theme_paper"
+                    android:textColor="@color/mode_inactive"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1"
+                android:importantForAccessibility="no" />
 
             <TextView
-                android:id="@+id/collageThemeDark"
+                android:id="@+id/galleryCreateCollageButton"
                 android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:background="@drawable/bg_segment_active"
+                android:layout_height="34dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_action_button"
                 android:clickable="true"
                 android:focusable="true"
                 android:fontFamily="monospace"
+                android:foreground="?attr/selectableItemBackground"
                 android:gravity="center"
                 android:includeFontPadding="false"
-                android:letterSpacing="0.03"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
-                android:text="@string/collage_theme_dark"
-                android:textColor="@color/fg"
-                android:textSize="10sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/collageThemePaper"
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:clickable="true"
-                android:focusable="true"
-                android:fontFamily="monospace"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:letterSpacing="0.03"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
-                android:text="@string/collage_theme_paper"
-                android:textColor="@color/mode_inactive"
-                android:textSize="10sp"
+                android:letterSpacing="0.04"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:text="@string/collage_create"
+                android:textColor="@color/bg"
+                android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <View
-            android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1"
-            android:importantForAccessibility="no" />
+        <LinearLayout
+            android:id="@+id/gallerySelectionActions"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/galleryCreateCollageButton"
-            style="@style/GalleryActionButton"
-            android:layout_width="wrap_content"
-            android:layout_height="44dp"
-            android:layout_marginStart="8dp"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:text="@string/collage_create"
-            android:textColor="@color/accent" />
+            <TextView
+                android:id="@+id/gallerySelectionShare"
+                style="@style/GalleryBarActionButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:text="@string/gallery_share" />
+
+            <TextView
+                android:id="@+id/gallerySelectionCollage"
+                style="@style/GalleryBarActionButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:text="@string/collage_action" />
+
+            <TextView
+                android:id="@+id/gallerySelectionDelete"
+                style="@style/GalleryBarActionButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:text="@string/gallery_delete" />
+        </LinearLayout>
     </LinearLayout>
 
     <androidx.constraintlayout.widget.ConstraintLayout

@@ -5,6 +5,7 @@ import android.content.ContentResolver;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Handler;
+import android.view.HapticFeedbackConstants;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -36,10 +37,15 @@ final class GalleryGridAdapter extends RecyclerView.Adapter<GalleryGridAdapter.P
         void onPhotoClick(int position);
     }
 
+    interface OnPhotoLongClickListener {
+        void onPhotoLongClick(int position);
+    }
+
     private final ContentResolver resolver;
     private final Executor executor;
     private final Handler mainHandler;
     private final OnPhotoClickListener clickListener;
+    private final OnPhotoLongClickListener longClickListener;
     private static final Object PAYLOAD_SELECTION = new Object();
     private final AtomicBoolean active = new AtomicBoolean(true);
     private final List<GalleryPhoto> photos = new ArrayList<>();
@@ -47,11 +53,13 @@ final class GalleryGridAdapter extends RecyclerView.Adapter<GalleryGridAdapter.P
     private boolean selectionMode;
 
     GalleryGridAdapter(ContentResolver resolver, Executor executor, Handler mainHandler,
-                       OnPhotoClickListener clickListener) {
+                       OnPhotoClickListener clickListener,
+                       OnPhotoLongClickListener longClickListener) {
         this.resolver = resolver;
         this.executor = executor;
         this.mainHandler = mainHandler;
         this.clickListener = clickListener;
+        this.longClickListener = longClickListener;
     }
 
     @SuppressLint("NotifyDataSetChanged")
@@ -160,6 +168,7 @@ final class GalleryGridAdapter extends RecyclerView.Adapter<GalleryGridAdapter.P
         if (!selectionMode) {
             holder.selectionBorder.setVisibility(View.GONE);
             holder.selectionBadge.setVisibility(View.GONE);
+            holder.selectionEmptyBadge.setVisibility(View.GONE);
             return;
         }
         int order = selectionOrderOf(position);
@@ -167,9 +176,11 @@ final class GalleryGridAdapter extends RecyclerView.Adapter<GalleryGridAdapter.P
             holder.selectionBorder.setVisibility(View.VISIBLE);
             holder.selectionBadge.setVisibility(View.VISIBLE);
             holder.selectionBadge.setText(String.valueOf(order));
+            holder.selectionEmptyBadge.setVisibility(View.GONE);
         } else {
             holder.selectionBorder.setVisibility(View.GONE);
             holder.selectionBadge.setVisibility(View.GONE);
+            holder.selectionEmptyBadge.setVisibility(View.VISIBLE);
         }
     }
 
@@ -202,6 +213,7 @@ final class GalleryGridAdapter extends RecyclerView.Adapter<GalleryGridAdapter.P
         final TextView frameNumber;
         final View selectionBorder;
         final TextView selectionBadge;
+        final View selectionEmptyBadge;
         Uri requestUri;
         Bitmap boundBitmap;
 
@@ -211,11 +223,21 @@ final class GalleryGridAdapter extends RecyclerView.Adapter<GalleryGridAdapter.P
             frameNumber = itemView.findViewById(R.id.gridFrameNumber);
             selectionBorder = itemView.findViewById(R.id.gridSelectionBorder);
             selectionBadge = itemView.findViewById(R.id.gridSelectionBadge);
+            selectionEmptyBadge = itemView.findViewById(R.id.gridSelectionEmptyBadge);
             itemView.setOnClickListener(v -> {
                 int position = getBindingAdapterPosition();
                 if (position != RecyclerView.NO_POSITION && position < photos.size()) {
                     clickListener.onPhotoClick(position);
                 }
+            });
+            itemView.setOnLongClickListener(v -> {
+                int position = getBindingAdapterPosition();
+                if (position == RecyclerView.NO_POSITION || position >= photos.size()) {
+                    return false;
+                }
+                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                longClickListener.onPhotoLongClick(position);
+                return true;
             });
         }
     }

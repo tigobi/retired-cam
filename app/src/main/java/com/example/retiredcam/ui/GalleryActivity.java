@@ -1,5 +1,6 @@
 package com.example.retiredcam.ui;
 
+import android.app.Dialog;
 import android.app.RecoverableSecurityException;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
@@ -7,6 +8,8 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentSender;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -15,6 +18,9 @@ import android.os.Looper;
 import android.provider.MediaStore;
 import android.util.Log;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -39,40 +45,56 @@ import com.example.retiredcam.camera.GalleryPhoto;
 import com.example.retiredcam.camera.PhotoExif;
 import com.example.retiredcam.camera.PhotoRepository;
 import com.example.retiredcam.logic.CollageTheme;
+import com.example.retiredcam.logic.GallerySelectionState;
 
 import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Matte-dark in-app roll: newest-first three-column MediaStore grid and fullscreen ViewPager2
- * detail viewer with EXIF style label, share, delete and external-open actions.
+ * Matte-dark in-app roll: newest-first three-column MediaStore grid, fullscreen ViewPager2 detail
+ * viewer, and one unified multi-select workflow for batch share, editorial collage and confirmed
+ * single/batch deletion.
  */
 public class GalleryActivity extends AppCompatActivity {
     private static final String TAG = "RetiredGallery";
     private static final int GRID_COLUMNS = 3;
     public static final String EXTRA_DEVELOPED_COUNT = "extra_developed_count";
     public static final String EXTRA_COLLAGE_PROMPT = "extra_collage_prompt";
+    public static final String EXTRA_LATEST_PHOTO_DELETED = "extra_latest_photo_deleted";
+
+    private static final int PENDING_CONSENT_NONE = 0;
+    private static final int PENDING_CONSENT_SYSTEM_BATCH = 1;
+    private static final int PENDING_CONSENT_RECOVERABLE = 2;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final List<GalleryPhoto> photos = new ArrayList<>();
+    private final GallerySelectionState selectionState = new GallerySelectionState();
+    private final List<GalleryPhoto> pendingConsentPhotos = new ArrayList<>();
+    private final List<IntentSender> pendingRecoverableSenders = new ArrayList<>();
     private ExecutorService ioExecutor;
 
     private RecyclerView galleryGrid;
     private TextView galleryTitle;
     private TextView galleryCount;
-    private TextView galleryCollageButton;
-    private TextView galleryCreateCollageButton;
-    private View collageActionBar;
+    private TextView gallerySelectButton;
+    private View gallerySelectionBar;
+    private View collageInlineBar;
     private TextView collageThemeDark;
     private TextView collageThemePaper;
+    private TextView galleryCreateCollageButton;
+    private TextView gallerySelectionShare;
+    private TextView gallerySelectionCollage;
+    private TextView gallerySelectionDelete;
     private View galleryEmpty;
     private View developedPromptBar;
     private TextView developedPromptText;
@@ -87,17 +109,19 @@ public class GalleryActivity extends AppCompatActivity {
     private GalleryGridAdapter gridAdapter;
     private GalleryPagerAdapter pagerAdapter;
     private ActivityResultLauncher<IntentSenderRequest> deleteLauncher;
-    private final LinkedHashSet<Integer> selectedPositions = new LinkedHashSet<>();
-    private Uri pendingDeleteUri;
+    private Dialog deleteDialog;
     private Uri pendingOpenDetailUri;
     private boolean detailVisible;
-    private boolean selectionMode;
     private boolean generatingCollage;
     private CollageTheme collageTheme = CollageTheme.DARK;
     private int pendingDevelopedPromptCount;
     private int developedRollFrameCount;
     private int loadGeneration;
     private int infoGeneration;
+    private int pendingConsentMode = PENDING_CONSENT_NONE;
+    private int systemBarBottomInsetPx;
+    private int gridBasePaddingBottomPx;
+    private int selectionBarBasePaddingBottomPx;
 
     @Override
     protected void attachBaseContext(Context newBase) {
@@ -131,7 +155,8 @@ public class GalleryActivity extends AppCompatActivity {
         galleryGrid.setLayoutManager(new GridLayoutManager(this, GRID_COLUMNS));
         galleryGrid.setHasFixedSize(true);
         gridAdapter = new GalleryGridAdapter(
-                getContentResolver(), ioExecutor, mainHandler, this::onGridPhotoClicked);
+                getContentResolver(), ioExecutor, mainHandler,
+                this::onGridPhotoClicked, this::onGridPhotoLongPressed);
         galleryGrid.setAdapter(gridAdapter);
 
         pagerAdapter = new GalleryPagerAdapter(
@@ -166,8 +191,11 @@ public class GalleryActivity extends AppCompatActivity {
         ((ImageButton) findViewById(R.id.detailCloseButton)).setOnClickListener(v -> closeDetail());
         findViewById(R.id.detailShareButton).setOnClickListener(v -> shareCurrentPhoto());
         findViewById(R.id.detailOpenButton).setOnClickListener(v -> openCurrentPhotoExternally());
-        findViewById(R.id.detailDeleteButton).setOnClickListener(v -> deleteCurrentPhoto());
-        galleryCollageButton.setOnClickListener(v -> onCollageActionClicked());
+        findViewById(R.id.detailDeleteButton).setOnClickListener(v -> requestDeleteCurrentPhoto());
+        gallerySelectButton.setOnClickListener(v -> onSelectButtonClicked());
+        gallerySelectionShare.setOnClickListener(v -> shareSelectedPhotos());
+        gallerySelectionCollage.setOnClickListener(v -> onCollageActionClicked());
+        gallerySelectionDelete.setOnClickListener(v -> requestDeleteSelectedPhotos());
         galleryCreateCollageButton.setOnClickListener(v -> generateFromSelection());
         collageThemeDark.setOnClickListener(v -> setCollageTheme(CollageTheme.DARK));
         collageThemePaper.setOnClickListener(v -> setCollageTheme(CollageTheme.PAPER));
@@ -186,11 +214,15 @@ public class GalleryActivity extends AppCompatActivity {
         galleryGrid = findViewById(R.id.galleryGrid);
         galleryTitle = findViewById(R.id.galleryTitle);
         galleryCount = findViewById(R.id.galleryCount);
-        galleryCollageButton = findViewById(R.id.galleryCollageButton);
-        galleryCreateCollageButton = findViewById(R.id.galleryCreateCollageButton);
-        collageActionBar = findViewById(R.id.collageActionBar);
+        gallerySelectButton = findViewById(R.id.gallerySelectButton);
+        gallerySelectionBar = findViewById(R.id.gallerySelectionBar);
+        collageInlineBar = findViewById(R.id.collageInlineBar);
         collageThemeDark = findViewById(R.id.collageThemeDark);
         collageThemePaper = findViewById(R.id.collageThemePaper);
+        galleryCreateCollageButton = findViewById(R.id.galleryCreateCollageButton);
+        gallerySelectionShare = findViewById(R.id.gallerySelectionShare);
+        gallerySelectionCollage = findViewById(R.id.gallerySelectionCollage);
+        gallerySelectionDelete = findViewById(R.id.gallerySelectionDelete);
         galleryEmpty = findViewById(R.id.galleryEmpty);
         developedPromptBar = findViewById(R.id.developedPromptBar);
         developedPromptText = findViewById(R.id.developedPromptText);
@@ -201,6 +233,8 @@ public class GalleryActivity extends AppCompatActivity {
         detailCounter = findViewById(R.id.detailCounter);
         detailStyle = findViewById(R.id.detailStyle);
         detailDate = findViewById(R.id.detailDate);
+        gridBasePaddingBottomPx = galleryGrid.getPaddingBottom();
+        selectionBarBasePaddingBottomPx = gallerySelectionBar.getPaddingBottom();
     }
 
     private void applyInsets() {
@@ -208,38 +242,44 @@ public class GalleryActivity extends AppCompatActivity {
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
             Insets bars = windowInsets.getInsets(
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            // Leave the bottom edge to the selection bar/grid so its flat panel extends behind
+            // the system navigation inset while its content is padded safely above it.
+            view.setPadding(bars.left, bars.top, bars.right, 0);
+            systemBarBottomInsetPx = bars.bottom;
+            detailContainer.setPadding(0, 0, 0, bars.bottom);
+            updateBottomInsetPaddings();
             return windowInsets;
         });
+    }
+
+    private void updateBottomInsetPaddings() {
+        int gridExtra = selectionState.isActive() ? 0 : systemBarBottomInsetPx;
+        galleryGrid.setPadding(
+                galleryGrid.getPaddingLeft(),
+                galleryGrid.getPaddingTop(),
+                galleryGrid.getPaddingRight(),
+                gridBasePaddingBottomPx + gridExtra);
+        gallerySelectionBar.setPadding(
+                gallerySelectionBar.getPaddingLeft(),
+                gallerySelectionBar.getPaddingTop(),
+                gallerySelectionBar.getPaddingRight(),
+                selectionBarBasePaddingBottomPx + systemBarBottomInsetPx);
     }
 
     private void registerDeleteLauncher() {
         deleteLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartIntentSenderForResult(),
-                result -> {
-                    Uri uri = pendingDeleteUri;
-                    pendingDeleteUri = null;
-                    if (result.getResultCode() != RESULT_OK || uri == null) {
-                        return;
-                    }
-                    try {
-                        int deleted = getContentResolver().delete(uri, null, null);
-                        if (deleted > 0) {
-                            onPhotoDeleted(uri);
-                        } else {
-                            Toast.makeText(this, R.string.gallery_delete_failed, Toast.LENGTH_SHORT).show();
-                        }
-                    } catch (RuntimeException error) {
-                        Log.w(TAG, "Delete after user approval failed", error);
-                        Toast.makeText(this, R.string.gallery_delete_failed, Toast.LENGTH_SHORT).show();
-                    }
-                });
+                result -> onDeleteConsentResult(result.getResultCode()));
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        loadPhotos();
+        // While a system delete-consent dialog is pending, keep the current list/selection state
+        // until its result callback applies the approved deletions.
+        if (pendingConsentMode == PENDING_CONSENT_NONE) {
+            loadPhotos();
+        }
     }
 
     private void loadPhotos() {
@@ -265,7 +305,7 @@ public class GalleryActivity extends AppCompatActivity {
 
     private void applyPhotos(List<GalleryPhoto> loaded) {
         int previousDetailIndex = detailPager.getCurrentItem();
-        if (selectionMode) {
+        if (selectionState.isActive()) {
             exitSelectionMode();
         }
         photos.clear();
@@ -309,7 +349,7 @@ public class GalleryActivity extends AppCompatActivity {
     private void handleBack() {
         if (detailVisible) {
             closeDetail();
-        } else if (selectionMode) {
+        } else if (selectionState.isActive()) {
             exitSelectionMode();
         } else {
             finish();
@@ -317,10 +357,65 @@ public class GalleryActivity extends AppCompatActivity {
     }
 
     private void onGridPhotoClicked(int position) {
-        if (selectionMode) {
+        if (selectionState.isActive()) {
             toggleSelection(position);
         } else {
             openDetail(position);
+        }
+    }
+
+    private void onGridPhotoLongPressed(int position) {
+        if (position < 0 || position >= photos.size()) {
+            return;
+        }
+        if (!selectionState.isActive()) {
+            hideDevelopedPrompt();
+            selectionState.enterWith(position);
+        } else if (!selectionState.isSelected(position)) {
+            selectionState.select(position);
+        } else {
+            return;
+        }
+        syncGridSelection();
+        updateSelectionUi();
+    }
+
+    private void onSelectButtonClicked() {
+        if (selectionState.isActive()) {
+            exitSelectionMode();
+            return;
+        }
+        if (generatingCollage) {
+            return;
+        }
+        hideDevelopedPrompt();
+        selectionState.enterEmpty();
+        syncGridSelection();
+        updateSelectionUi();
+    }
+
+    private void exitSelectionMode() {
+        selectionState.exit();
+        if (gridAdapter != null) {
+            gridAdapter.setSelection(Collections.emptySet(), false);
+        }
+        updateSelectionUi();
+    }
+
+    private void toggleSelection(int position) {
+        if (position < 0 || position >= photos.size() || !selectionState.isActive()) {
+            return;
+        }
+        selectionState.toggle(position);
+        syncGridSelection();
+        updateSelectionUi();
+    }
+
+    private void syncGridSelection() {
+        if (gridAdapter != null) {
+            gridAdapter.setSelection(
+                    new LinkedHashSet<>(selectionState.getSelectedPositions()),
+                    selectionState.isActive());
         }
     }
 
@@ -344,44 +439,6 @@ public class GalleryActivity extends AppCompatActivity {
         List<GalleryPhoto> chosen = new ArrayList<>(photos.subList(0, count));
         hideDevelopedPrompt();
         generateCollage(chosen);
-    }
-
-    private void enterSelectionMode() {
-        if (photos.size() < 4) {
-            Toast.makeText(this, R.string.collage_need_four, Toast.LENGTH_SHORT).show();
-            return;
-        }
-        hideDevelopedPrompt();
-        selectionMode = true;
-        selectedPositions.clear();
-        gridAdapter.setSelection(selectedPositions, true);
-        updateSelectionUi();
-    }
-
-    private void exitSelectionMode() {
-        selectionMode = false;
-        selectedPositions.clear();
-        if (gridAdapter != null) {
-            gridAdapter.setSelection(selectedPositions, false);
-        }
-        updateSelectionUi();
-    }
-
-    private void toggleSelection(int position) {
-        if (position < 0 || position >= photos.size()) {
-            return;
-        }
-        if (selectedPositions.contains(position)) {
-            selectedPositions.remove(position);
-        } else {
-            if (selectedPositions.size() >= 6) {
-                Toast.makeText(this, R.string.collage_max_six, Toast.LENGTH_SHORT).show();
-                return;
-            }
-            selectedPositions.add(position);
-        }
-        gridAdapter.setSelection(selectedPositions, selectionMode);
-        updateSelectionUi();
     }
 
     private void updateCollageThemeUi() {
@@ -409,58 +466,66 @@ public class GalleryActivity extends AppCompatActivity {
     }
 
     private void updateSelectionUi() {
-        boolean selectionActive = selectionMode;
-        if (selectionActive) {
-            galleryTitle.setText(R.string.collage_select_title);
-            galleryCount.setText(getString(R.string.collage_count_format, selectedPositions.size()));
-            galleryCollageButton.setText(R.string.collage_latest);
-            collageActionBar.setVisibility(View.VISIBLE);
-            boolean ready = selectedPositions.size() >= 4 && !generatingCollage;
-            galleryCreateCollageButton.setEnabled(!generatingCollage);
-            galleryCreateCollageButton.setAlpha(
-                    generatingCollage ? 0.35f : (ready ? 1f : 0.45f));
+        boolean active = selectionState.isActive();
+        int count = selectionState.getCount();
+        if (active) {
+            galleryCount.setText(getString(R.string.gallery_selected_count_format, count));
+            gallerySelectButton.setText(R.string.gallery_cancel);
         } else {
-            galleryTitle.setText(R.string.gallery_title);
             galleryCount.setText(getString(R.string.gallery_count_format, photos.size()));
-            galleryCollageButton.setText(R.string.collage_action);
-            collageActionBar.setVisibility(View.GONE);
+            gallerySelectButton.setText(R.string.gallery_select);
         }
-        galleryCollageButton.setEnabled(!generatingCollage);
-        galleryCollageButton.setAlpha(generatingCollage ? 0.35f : 1f);
+        gallerySelectionBar.setVisibility(active ? View.VISIBLE : View.GONE);
+
+        boolean canShareOrDelete = count >= 1;
+        gallerySelectionShare.setEnabled(canShareOrDelete);
+        gallerySelectionShare.setAlpha(canShareOrDelete ? 1f : 0.4f);
+        gallerySelectionDelete.setEnabled(canShareOrDelete);
+        gallerySelectionDelete.setAlpha(canShareOrDelete ? 1f : 0.4f);
+
+        boolean collageEligible = active && selectionState.isCollageEligible();
+        collageInlineBar.setVisibility(collageEligible ? View.VISIBLE : View.GONE);
+        gallerySelectionCollage.setEnabled(true);
+        gallerySelectionCollage.setAlpha(
+                collageEligible ? (generatingCollage ? 0.35f : 1f) : 0.4f);
+        galleryCreateCollageButton.setEnabled(!generatingCollage);
+        galleryCreateCollageButton.setAlpha(generatingCollage ? 0.35f : 1f);
+        gallerySelectButton.setAlpha(generatingCollage && active ? 0.6f : 1f);
+        updateBottomInsetPaddings();
     }
 
     private void onCollageActionClicked() {
-        if (generatingCollage) {
+        if (generatingCollage || !selectionState.isActive()) {
             return;
         }
-        if (selectionMode) {
-            generateFromLatest();
-        } else {
-            enterSelectionMode();
-        }
-    }
-
-    private void generateFromLatest() {
-        if (photos.size() < 4) {
+        if (!selectionState.isCollageEligible()) {
             Toast.makeText(this, R.string.collage_need_four, Toast.LENGTH_SHORT).show();
             return;
         }
-        int end = Math.min(6, photos.size());
-        generateCollage(new ArrayList<>(photos.subList(0, end)));
+        generateFromSelection();
     }
 
-    private void generateFromSelection() {
-        if (selectedPositions.size() < 4) {
-            Toast.makeText(this, R.string.collage_need_four, Toast.LENGTH_SHORT).show();
-            return;
-        }
+    private List<GalleryPhoto> gatherSelectedPhotos() {
         List<GalleryPhoto> chosen = new ArrayList<>();
-        for (Integer position : selectedPositions) {
+        for (Integer position : selectionState.getSelectedPositions()) {
             if (position != null && position >= 0 && position < photos.size()) {
                 chosen.add(photos.get(position));
             }
         }
-        if (chosen.size() < 4 || chosen.size() > 6) {
+        return chosen;
+    }
+
+    private void generateFromSelection() {
+        if (generatingCollage) {
+            return;
+        }
+        if (!selectionState.isCollageEligible()) {
+            Toast.makeText(this, R.string.collage_need_four, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        List<GalleryPhoto> chosen = gatherSelectedPhotos();
+        if (chosen.size() < GallerySelectionState.COLLAGE_MIN_PHOTOS
+                || chosen.size() > GallerySelectionState.COLLAGE_MAX_PHOTOS) {
             Toast.makeText(this, R.string.collage_need_four, Toast.LENGTH_SHORT).show();
             return;
         }
@@ -494,7 +559,7 @@ public class GalleryActivity extends AppCompatActivity {
         }
         generatingCollage = false;
         Toast.makeText(this, R.string.collage_saved, Toast.LENGTH_SHORT).show();
-        if (selectionMode) {
+        if (selectionState.isActive()) {
             exitSelectionMode();
         } else {
             updateSelectionUi();
@@ -581,11 +646,44 @@ public class GalleryActivity extends AppCompatActivity {
         if (photo == null) {
             return;
         }
-        Uri uri = photo.getUri();
-        Intent send = new Intent(Intent.ACTION_SEND);
+        sharePhotos(Collections.singletonList(photo));
+    }
+
+    private void shareSelectedPhotos() {
+        if (!selectionState.isShareEnabled()) {
+            return;
+        }
+        List<GalleryPhoto> chosen = gatherSelectedPhotos();
+        if (chosen.isEmpty()) {
+            return;
+        }
+        sharePhotos(chosen);
+    }
+
+    private void sharePhotos(List<GalleryPhoto> targets) {
+        if (targets == null || targets.isEmpty()) {
+            return;
+        }
+        Intent send;
+        if (targets.size() == 1) {
+            Uri uri = targets.get(0).getUri();
+            send = new Intent(Intent.ACTION_SEND);
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            send.setClipData(ClipData.newRawUri("photo", uri));
+        } else {
+            send = new Intent(Intent.ACTION_SEND_MULTIPLE);
+            ArrayList<Uri> uris = new ArrayList<>(targets.size());
+            for (GalleryPhoto photo : targets) {
+                uris.add(photo.getUri());
+            }
+            send.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+            ClipData clip = ClipData.newRawUri("photos", uris.get(0));
+            for (int i = 1; i < uris.size(); i++) {
+                clip.addItem(new ClipData.Item(uris.get(i)));
+            }
+            send.setClipData(clip);
+        }
         send.setType("image/jpeg");
-        send.putExtra(Intent.EXTRA_STREAM, uri);
-        send.setClipData(ClipData.newRawUri("photo", uri));
         send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         try {
             startActivity(Intent.createChooser(send, getString(R.string.gallery_share_chooser)));
@@ -611,77 +709,268 @@ public class GalleryActivity extends AppCompatActivity {
         }
     }
 
-    private void deleteCurrentPhoto() {
+    private void requestDeleteCurrentPhoto() {
         GalleryPhoto photo = getCurrentDetailPhoto();
         if (photo == null) {
             return;
         }
-        Uri uri = photo.getUri();
-        pendingDeleteUri = uri;
-        ContentResolver resolver = getContentResolver();
-        try {
-            int deleted = resolver.delete(uri, null, null);
-            if (deleted > 0) {
-                pendingDeleteUri = null;
-                onPhotoDeleted(uri);
-            } else {
-                pendingDeleteUri = null;
-                Toast.makeText(this, R.string.gallery_delete_failed, Toast.LENGTH_SHORT).show();
+        showDeleteConfirmationDialog(Collections.singletonList(photo));
+    }
+
+    private void requestDeleteSelectedPhotos() {
+        if (!selectionState.isDeleteEnabled()) {
+            return;
+        }
+        List<GalleryPhoto> chosen = gatherSelectedPhotos();
+        if (chosen.isEmpty()) {
+            return;
+        }
+        showDeleteConfirmationDialog(chosen);
+    }
+
+    private void showDeleteConfirmationDialog(final List<GalleryPhoto> targets) {
+        if (targets == null || targets.isEmpty()) {
+            return;
+        }
+        if (deleteDialog != null && deleteDialog.isShowing()) {
+            return;
+        }
+        final List<GalleryPhoto> snapshot = new ArrayList<>(targets);
+        final int count = snapshot.size();
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        View content = getLayoutInflater().inflate(
+                R.layout.dialog_confirm_delete, new FrameLayout(this), false);
+        dialog.setContentView(content);
+        dialog.setCancelable(true);
+        dialog.setCanceledOnTouchOutside(true);
+
+        TextView title = content.findViewById(R.id.deleteDialogTitle);
+        TextView message = content.findViewById(R.id.deleteDialogMessage);
+        TextView cancel = content.findViewById(R.id.deleteDialogCancel);
+        TextView confirm = content.findViewById(R.id.deleteDialogConfirm);
+        boolean multiple = count > 1;
+        title.setText(multiple ? R.string.delete_dialog_title_multiple
+                : R.string.delete_dialog_title_single);
+        message.setText(multiple ? getString(R.string.delete_dialog_body_multiple, count)
+                : getString(R.string.delete_dialog_body_single));
+
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        confirm.setOnClickListener(v -> {
+            dialog.dismiss();
+            performDeletePhotos(snapshot);
+        });
+        dialog.setOnDismissListener(d -> {
+            if (deleteDialog == dialog) {
+                deleteDialog = null;
             }
-        } catch (RecoverableSecurityException recoverable) {
-            // API 29+: the owning app must hand the user-action intent to the system consent UI.
-            try {
-                launchDeleteIntent(recoverable.getUserAction().getActionIntent().getIntentSender());
-            } catch (RuntimeException error) {
-                pendingDeleteUri = null;
-                Log.w(TAG, "Unable to launch recoverable delete consent", error);
-                Toast.makeText(this, R.string.gallery_delete_failed, Toast.LENGTH_SHORT).show();
-            }
-        } catch (SecurityException security) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        });
+        deleteDialog = dialog;
+        dialog.show();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setDimAmount(0.78f);
+            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private void performDeletePhotos(final List<GalleryPhoto> targets) {
+        if (targets == null || targets.isEmpty() || ioExecutor == null) {
+            return;
+        }
+        final List<GalleryPhoto> snapshot = new ArrayList<>(targets);
+        final ContentResolver resolver = getContentResolver();
+        ioExecutor.execute(() -> {
+            final List<GalleryPhoto> deleted = new ArrayList<>();
+            final List<GalleryPhoto> consentNeeded = new ArrayList<>();
+            final List<IntentSender> recoverableSenders = new ArrayList<>();
+            for (GalleryPhoto photo : snapshot) {
                 try {
-                    IntentSender sender = MediaStore.createDeleteRequest(
-                            resolver, Collections.singletonList(uri)).getIntentSender();
-                    launchDeleteIntent(sender);
+                    int rows = resolver.delete(photo.getUri(), null, null);
+                    if (rows > 0) {
+                        deleted.add(photo);
+                    }
+                } catch (RecoverableSecurityException recoverable) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        consentNeeded.add(photo);
+                    } else {
+                        try {
+                            IntentSender sender = recoverable.getUserAction()
+                                    .getActionIntent().getIntentSender();
+                            consentNeeded.add(photo);
+                            recoverableSenders.add(sender);
+                        } catch (RuntimeException error) {
+                            Log.w(TAG, "Unable to read recoverable delete consent", error);
+                        }
+                    }
+                } catch (SecurityException security) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        consentNeeded.add(photo);
+                    } else {
+                        Log.w(TAG, "Delete denied without recoverable consent", security);
+                    }
                 } catch (RuntimeException error) {
-                    pendingDeleteUri = null;
-                    Log.w(TAG, "Unable to create system delete request", error);
-                    Toast.makeText(this, R.string.gallery_delete_failed, Toast.LENGTH_SHORT).show();
+                    Log.w(TAG, "Delete failed", error);
                 }
-            } else {
-                pendingDeleteUri = null;
-                Log.w(TAG, "Delete denied without a recoverable user action", security);
+            }
+            mainHandler.post(() -> {
+                if (isDestroyed()) {
+                    return;
+                }
+                onDeleteWorkerFinished(deleted, consentNeeded, recoverableSenders);
+            });
+        });
+    }
+
+    private void onDeleteWorkerFinished(List<GalleryPhoto> deleted,
+                                        List<GalleryPhoto> consentNeeded,
+                                        List<IntentSender> recoverableSenders) {
+        if (!deleted.isEmpty()) {
+            applyDeletedPhotos(deleted);
+        }
+        if (consentNeeded.isEmpty()) {
+            if (deleted.isEmpty()) {
                 Toast.makeText(this, R.string.gallery_delete_failed, Toast.LENGTH_SHORT).show();
             }
+            return;
+        }
+        if (selectionState.isActive()) {
+            exitSelectionMode();
+        }
+        clearPendingConsent();
+        pendingConsentPhotos.addAll(consentNeeded);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            pendingConsentMode = PENDING_CONSENT_SYSTEM_BATCH;
+            List<Uri> uris = new ArrayList<>(consentNeeded.size());
+            for (GalleryPhoto photo : consentNeeded) {
+                uris.add(photo.getUri());
+            }
+            try {
+                IntentSender sender = MediaStore.createDeleteRequest(
+                        getContentResolver(), uris).getIntentSender();
+                launchDeleteIntent(sender);
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Unable to create system delete request", error);
+                clearPendingConsent();
+                Toast.makeText(this, R.string.gallery_delete_failed, Toast.LENGTH_SHORT).show();
+            }
+        } else {
+            pendingConsentMode = PENDING_CONSENT_RECOVERABLE;
+            pendingRecoverableSenders.addAll(recoverableSenders);
+            if (pendingRecoverableSenders.isEmpty()) {
+                clearPendingConsent();
+                Toast.makeText(this, R.string.gallery_delete_failed, Toast.LENGTH_SHORT).show();
+            } else {
+                launchNextRecoverableDelete();
+            }
+        }
+    }
+
+    private void onDeleteConsentResult(int resultCode) {
+        if (pendingConsentMode == PENDING_CONSENT_SYSTEM_BATCH) {
+            List<GalleryPhoto> approved = new ArrayList<>(pendingConsentPhotos);
+            clearPendingConsent();
+            if (resultCode == RESULT_OK && !approved.isEmpty() && !isDestroyed()) {
+                // MediaStore.createDeleteRequest deletes the approved rows itself.
+                applyDeletedPhotos(approved);
+            }
+        } else if (pendingConsentMode == PENDING_CONSENT_RECOVERABLE) {
+            if (resultCode != RESULT_OK || pendingConsentPhotos.isEmpty()) {
+                clearPendingConsent();
+                return;
+            }
+            final GalleryPhoto photo = pendingConsentPhotos.remove(0);
+            if (!pendingRecoverableSenders.isEmpty()) {
+                pendingRecoverableSenders.remove(0);
+            }
+            final ContentResolver resolver = getContentResolver();
+            ioExecutor.execute(() -> {
+                boolean deleted = false;
+                try {
+                    deleted = resolver.delete(photo.getUri(), null, null) > 0;
+                } catch (RuntimeException error) {
+                    Log.w(TAG, "Delete after user consent failed", error);
+                }
+                final boolean success = deleted;
+                mainHandler.post(() -> {
+                    if (isDestroyed()) {
+                        return;
+                    }
+                    if (success) {
+                        applyDeletedPhotos(Collections.singletonList(photo));
+                    } else {
+                        Toast.makeText(this, R.string.gallery_delete_failed,
+                                Toast.LENGTH_SHORT).show();
+                    }
+                    if (pendingConsentMode == PENDING_CONSENT_RECOVERABLE) {
+                        launchNextRecoverableDelete();
+                    }
+                });
+            });
+        }
+    }
+
+    private void launchNextRecoverableDelete() {
+        if (pendingConsentPhotos.isEmpty() || pendingRecoverableSenders.isEmpty()) {
+            clearPendingConsent();
+            return;
+        }
+        pendingConsentMode = PENDING_CONSENT_RECOVERABLE;
+        try {
+            launchDeleteIntent(pendingRecoverableSenders.get(0));
         } catch (RuntimeException error) {
-            pendingDeleteUri = null;
-            Log.w(TAG, "Delete failed", error);
+            Log.w(TAG, "Unable to launch recoverable delete consent", error);
+            clearPendingConsent();
             Toast.makeText(this, R.string.gallery_delete_failed, Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private void clearPendingConsent() {
+        pendingConsentMode = PENDING_CONSENT_NONE;
+        pendingConsentPhotos.clear();
+        pendingRecoverableSenders.clear();
     }
 
     private void launchDeleteIntent(IntentSender sender) {
         deleteLauncher.launch(new IntentSenderRequest.Builder(sender).build());
     }
 
-    private void onPhotoDeleted(Uri deletedUri) {
-        int index = -1;
-        for (int i = 0; i < photos.size(); i++) {
-            if (photos.get(i).getUri().equals(deletedUri)) {
-                index = i;
-                break;
-            }
-        }
-        if (index < 0) {
-            loadPhotos();
+    /**
+     * Applies one confirmed deletion batch to the grid/pager, exits selection mode, refreshes the
+     * viewer and tells MainActivity when the newest album photo was among the deleted rows.
+     */
+    private void applyDeletedPhotos(List<GalleryPhoto> deleted) {
+        if (deleted == null || deleted.isEmpty() || isDestroyed()) {
             return;
         }
-        int currentDetailIndex = detailPager.getCurrentItem();
-        photos.remove(index);
-        hideDevelopedPrompt();
-        if (selectionMode) {
+        Set<Uri> deletedUris = new HashSet<>();
+        for (GalleryPhoto photo : deleted) {
+            deletedUris.add(photo.getUri());
+        }
+        GalleryPhoto currentDetail = getCurrentDetailPhoto();
+        Uri currentDetailUri = currentDetail == null ? null : currentDetail.getUri();
+        int oldDetailIndex = detailPager.getCurrentItem();
+        boolean latestDeleted = !photos.isEmpty()
+                && deletedUris.contains(photos.get(0).getUri());
+        if (latestDeleted) {
+            Intent result = new Intent();
+            result.putExtra(EXTRA_LATEST_PHOTO_DELETED, true);
+            setResult(RESULT_OK, result);
+        }
+        if (selectionState.isActive()) {
             exitSelectionMode();
         }
+        int removed = 0;
+        for (int i = photos.size() - 1; i >= 0; i--) {
+            if (deletedUris.contains(photos.get(i).getUri())) {
+                photos.remove(i);
+                removed++;
+            }
+        }
+        hideDevelopedPrompt();
         gridAdapter.submitPhotos(photos);
         pagerAdapter.submitPhotos(photos);
         boolean empty = photos.isEmpty();
@@ -693,10 +982,24 @@ public class GalleryActivity extends AppCompatActivity {
             if (empty) {
                 closeDetail();
             } else {
-                int next = Math.max(0, Math.min(currentDetailIndex, photos.size() - 1));
+                int next = Math.min(Math.max(0, oldDetailIndex), photos.size() - 1);
+                if (currentDetailUri != null && !deletedUris.contains(currentDetailUri)) {
+                    for (int i = 0; i < photos.size(); i++) {
+                        if (photos.get(i).getUri().equals(currentDetailUri)) {
+                            next = i;
+                            break;
+                        }
+                    }
+                }
                 detailPager.setCurrentItem(next, false);
                 updateDetailForPosition(next);
             }
+        }
+        if (removed > 0) {
+            String toast = removed == 1
+                    ? getString(R.string.gallery_deleted_single)
+                    : getString(R.string.gallery_deleted_multiple, removed);
+            Toast.makeText(this, toast, Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -704,6 +1007,14 @@ public class GalleryActivity extends AppCompatActivity {
     protected void onDestroy() {
         loadGeneration++;
         infoGeneration++;
+        clearPendingConsent();
+        if (deleteDialog != null) {
+            deleteDialog.setOnDismissListener(null);
+            if (deleteDialog.isShowing()) {
+                deleteDialog.dismiss();
+            }
+            deleteDialog = null;
+        }
         if (gridAdapter != null) {
             gridAdapter.release();
         }

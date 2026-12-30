@@ -5,6 +5,7 @@ import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -81,7 +82,9 @@ import androidx.lifecycle.LiveData;
 import com.example.retiredcam.R;
 import com.example.retiredcam.audio.SoundHelper;
 import com.example.retiredcam.camera.FilmProcessor;
+import com.example.retiredcam.camera.GalleryPhoto;
 import com.example.retiredcam.camera.MediaStoreSaver;
+import com.example.retiredcam.camera.PhotoRepository;
 import com.example.retiredcam.camera.RollStore;
 import com.example.retiredcam.logic.AutoBurstController;
 import com.example.retiredcam.logic.CameraAspectRatio;
@@ -236,6 +239,8 @@ public class MainActivity extends AppCompatActivity {
     private boolean permissionPanelVisible;
 
     private Bitmap thumbnailBitmap;
+    private int galleryThumbnailRefreshGeneration;
+    private ActivityResultLauncher<Intent> galleryLauncher;
     private int badgeToken;
     private Runnable pendingBadgeHide;
 
@@ -300,6 +305,14 @@ public class MainActivity extends AppCompatActivity {
                         startCamera();
                     } else if (!isDestroyed()) {
                         showPermissionPanel(true);
+                    }
+                });
+        galleryLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartActivityForResult(),
+                result -> {
+                    if (result.getData() != null && result.getData().getBooleanExtra(
+                            GalleryActivity.EXTRA_LATEST_PHOTO_DELETED, false)) {
+                        refreshLatestGalleryThumbnail();
                     }
                 });
 
@@ -2018,6 +2031,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void applyPhotoSavedState(Bitmap newThumbnail, FilmStyle capturedStyle) {
+        galleryThumbnailRefreshGeneration++;
         Bitmap oldThumbnail = thumbnailBitmap;
         thumbnailBitmap = newThumbnail;
         updateThumbnailDisplay();
@@ -2257,7 +2271,7 @@ public class MainActivity extends AppCompatActivity {
             Intent intent = new Intent(this, GalleryActivity.class);
             intent.putExtra(GalleryActivity.EXTRA_DEVELOPED_COUNT, exportedCount);
             intent.putExtra(GalleryActivity.EXTRA_COLLAGE_PROMPT, true);
-            startActivity(intent);
+            launchGallery(intent);
         }
     }
 
@@ -2276,11 +2290,61 @@ public class MainActivity extends AppCompatActivity {
         if (rollExportInProgress) {
             return;
         }
+        launchGallery(new Intent(this, GalleryActivity.class));
+    }
+
+    private void launchGallery(Intent intent) {
+        if (galleryLauncher == null) {
+            startActivity(intent);
+            return;
+        }
         try {
-            startActivity(new Intent(this, GalleryActivity.class));
+            galleryLauncher.launch(intent);
         } catch (ActivityNotFoundException error) {
             Log.w(TAG, "Unable to open gallery", error);
             Toast.makeText(this, R.string.gallery_open_failed, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /**
+     * Reloads the latest album photo into the main camera's thumbnail pocket after the gallery
+     * reports that the newest image was deleted. Falls back to the placeholder when empty.
+     */
+    private void refreshLatestGalleryThumbnail() {
+        if (processingExecutor == null || processingExecutor.isShutdown()) {
+            return;
+        }
+        final int token = ++galleryThumbnailRefreshGeneration;
+        final ContentResolver resolver = getContentResolver();
+        try {
+            processingExecutor.execute(() -> {
+                Bitmap latest = null;
+                try {
+                    List<GalleryPhoto> latestPhotos = PhotoRepository.queryAlbum(resolver);
+                    if (!latestPhotos.isEmpty()) {
+                        latest = GalleryImageLoader.loadThumbnail(
+                                resolver, latestPhotos.get(0).getUri());
+                    }
+                } catch (RuntimeException error) {
+                    Log.w(TAG, "Unable to refresh gallery thumbnail", error);
+                }
+                final Bitmap result = latest;
+                runOnUiThread(() -> {
+                    if (isDestroyed() || token != galleryThumbnailRefreshGeneration) {
+                        recycleBitmap(result);
+                        return;
+                    }
+                    Bitmap oldThumbnail = thumbnailBitmap;
+                    thumbnailBitmap = result;
+                    updateThumbnailDisplay();
+                    if (oldThumbnail != null && oldThumbnail != result
+                            && !oldThumbnail.isRecycled()) {
+                        oldThumbnail.recycle();
+                    }
+                });
+            });
+        } catch (RejectedExecutionException error) {
+            Log.w(TAG, "Processing queue rejected thumbnail refresh", error);
         }
     }
 

@@ -107,8 +107,13 @@
     <string name="gallery_date_placeholder">----/--/-- --:--</string>
     <string name="gallery_share">SHARE</string>
     <string name="gallery_delete">DELETE</string>
+    <string name="gallery_select">SELECT</string>
+    <string name="gallery_cancel" tools:ignore="ButtonCase">CANCEL</string>
+    <string name="gallery_selected_count_format" tools:ignore="PluralsCandidate">%d SELECTED</string>
+    <string name="gallery_deleted_single">Photo deleted</string>
+    <string name="gallery_deleted_multiple" tools:ignore="PluralsCandidate">Deleted %d photos</string>
     <string name="gallery_open">OPEN</string>
-    <string name="gallery_share_chooser">Share frame</string>
+    <string name="gallery_share_chooser">Share photos</string>
     <string name="gallery_delete_failed">Unable to delete frame.</string>
     <string name="gallery_share_failed">Unable to share frame.</string>
     <string name="gallery_open_failed">No app available to open frame.</string>
@@ -117,13 +122,14 @@
     <string name="cd_open_external">Open frame in another app</string>
     <string name="cd_gallery_photo">Saved photo frame</string>
 
+    <string name="delete_dialog_title_single">DELETE PHOTO?</string>
+    <string name="delete_dialog_title_multiple">DELETE PHOTOS?</string>
+    <string name="delete_dialog_body_single">This photo will be permanently removed from your device.</string>
+    <string name="delete_dialog_body_multiple" tools:ignore="PluralsCandidate">Delete %d selected photos permanently from your device?</string>
+
     <string name="collage_action">COLLAGE</string>
-    <string name="collage_select_title">SELECT FRAMES</string>
-    <string name="collage_count_format">%1$d/6</string>
-    <string name="collage_latest">LATEST</string>
     <string name="collage_create">CREATE COLLAGE</string>
     <string name="collage_need_four">Select 4–6 photos</string>
-    <string name="collage_max_six">Maximum 6 photos per collage.</string>
     <string name="collage_generating">Developing collage…</string>
     <string name="collage_saved">Collage saved to gallery</string>
     <string name="collage_failed">Could not develop collage.</string>
@@ -142,12 +148,12 @@
     <string name="guide_item_1_title">DRUM &amp; SHUTTER</string>
     <string name="guide_item_1_body">Tap the top chamber to shoot. Swipe the drum to spin, or tap a side cartridge to load it.</string>
     <string name="guide_item_2_title">AUTO &amp; LOCK</string>
-    <string name="guide_item_2_body">AUTO advances the drum to the next camera after every shot. LOCK keeps your current camera fixed for rapid series — you can still spin or tap another chamber anytime.</string>
+    <string name="guide_item_2_body">AUTO advances the drum after every shot. LOCK keeps your current camera fixed for rapid series — you can still spin or tap any chamber. HOLGA 2× shoots an automatic 2-frame double exposure.</string>
     <string name="guide_item_3_title">INSTANT &amp; FILM 12</string>
     <string name="guide_item_3_body">INSTANT saves straight to your gallery. FILM 12 holds up to 12 hidden frames until you tap DEVELOP.</string>
     <string name="guide_item_4_title">OPTICS, FLASH &amp; KEYS</string>
     <string name="guide_item_4_body">Tap resolution in the top bar for 480P/720P/1080P. Front flash lights the screen frame and pulses on capture. Volume keys also fire the shutter.</string>
     <string name="guide_item_5_title">RELOAD &amp; COLLAGE</string>
-    <string name="guide_item_5_body">RELOAD shuffles chambers, resets spent primers, and cancels an unfinished 2× shot. Open the gallery to build dark or paper collages.</string>
+    <string name="guide_item_5_body">RELOAD shuffles chambers and resets spent primers. In the gallery, long-press to select photos for batch share, delete, or dark/paper collages.</string>
     <string name="guide_dismiss">GOT IT</string>
 </resources>
