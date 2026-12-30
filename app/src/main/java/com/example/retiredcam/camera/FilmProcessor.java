@@ -1,6 +1,7 @@
 package com.example.retiredcam.camera;
 
 import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
@@ -34,6 +35,9 @@ public final class FilmProcessor {
     private static final String LEGACY_CACHE_TEMP_FILE_NAME = LEGACY_CACHE_FILE_NAME + ".tmp";
     private static final String TAG = "FilmProcessor";
     private static final float DOUBLE_EXPOSURE_BLEND_ALPHA = 0.82f;
+    private static final int GRAIN_TILE_SIZE = 256;
+    private static Bitmap monoGrainTile;
+    private static Bitmap chromaGrainTile;
 
     private final Random random;
 
@@ -208,9 +212,7 @@ public final class FilmProcessor {
         int height = raw.getHeight();
         int[] src = pixels(raw);
         int[] dst = new int[src.length];
-        int seed = random.nextInt();
         float scale = resolutionScale(width, height);
-        float grainBoost = grainStrength(scale);
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 int index = y * width + x;
@@ -219,17 +221,15 @@ public final class FilmProcessor {
                 value = contrast(value, 0.46f, 1.70f);
                 value = mix(clamp01(value), smoothstep(0.02f, 0.98f, clamp01(value)), 0.35f);
                 value -= 0.045f * (1f - smoothstep(0f, 0.34f, clamp01(value)));
-
-                float grain = scaledNoise(x, y, seed, scale) * 0.060f * grainBoost
-                        * (0.55f + 0.45f * (1f - clamp01(value)));
-                value = clamp01(value + grain);
                 value *= vignetteMultiplier(x, y, width, height, 0.18f, 0.34f, scale);
 
                 int gray = toByte(value);
                 dst[index] = (color & 0xFF000000) | (gray << 16) | (gray << 8) | gray;
             }
         }
-        return bitmapFromPixels(dst, width, height);
+        Bitmap output = bitmapFromPixels(dst, width, height);
+        applyGrain(output, 0.060f, false);
+        return output;
     }
 
     private Bitmap renderContaxT2(Bitmap raw) {
@@ -237,9 +237,7 @@ public final class FilmProcessor {
         int height = raw.getHeight();
         int[] src = pixels(raw);
         int[] dst = new int[src.length];
-        int seed = random.nextInt();
         float scale = resolutionScale(width, height);
-        float grainBoost = grainStrength(scale);
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 int index = y * width + x;
@@ -253,16 +251,13 @@ public final class FilmProcessor {
                 g = mix(g, smoothstep(0f, 1f, clamp01(g)), 0.10f);
                 b = mix(b, smoothstep(0f, 1f, clamp01(b)), 0.10f);
 
-                float grain = scaledNoise(x, y, seed, scale) * 0.034f * grainBoost;
-                r += grain;
-                g += grain;
-                b += grain;
-
                 float vignette = vignetteMultiplier(x, y, width, height, 0.12f, 0.40f, scale);
                 dst[index] = argb(color, r * vignette, g * vignette, b * vignette);
             }
         }
-        return bitmapFromPixels(dst, width, height);
+        Bitmap output = bitmapFromPixels(dst, width, height);
+        applyGrain(output, 0.034f, false);
+        return output;
     }
 
     private Bitmap renderMjuII(Bitmap raw) {
@@ -270,9 +265,7 @@ public final class FilmProcessor {
         int height = raw.getHeight();
         int[] src = pixels(raw);
         int[] dst = new int[src.length];
-        int seed = random.nextInt();
         float scale = resolutionScale(width, height);
-        float grainBoost = grainStrength(scale);
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 int index = y * width + x;
@@ -297,16 +290,12 @@ public final class FilmProcessor {
                 g = contrast(g, 0.48f, 1.22f);
                 b = contrast(b, 0.48f, 1.22f);
 
-                float grain = scaledNoise(x, y, seed, scale) * 0.040f * grainBoost;
-                r += grain;
-                g += grain;
-                b += grain;
-
                 float vignette = vignetteMultiplier(x, y, width, height, 0.24f, 0.28f, scale);
                 dst[index] = argb(color, r * vignette, g * vignette, b * vignette);
             }
         }
         Bitmap output = bitmapFromPixels(dst, width, height);
+        applyGrain(output, 0.040f, false);
         drawDateStamp(output, FilmStyle.DateStampStyle.QUARTZ);
         return output;
     }
@@ -316,9 +305,7 @@ public final class FilmProcessor {
         int height = raw.getHeight();
         int[] src = pixels(raw);
         int[] dst = new int[src.length];
-        int seed = random.nextInt();
         float scale = resolutionScale(width, height);
-        float grainBoost = grainStrength(scale);
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 int index = y * width + x;
@@ -342,16 +329,12 @@ public final class FilmProcessor {
                 g = contrast(g, 0.46f, 1.15f);
                 b = contrast(b, 0.46f, 1.15f);
 
-                float grain = scaledNoise(x, y, seed, scale) * 0.020f * grainBoost;
-                r += grain;
-                g += grain;
-                b += grain;
-
                 float vignette = vignetteMultiplier(x, y, width, height, 0.20f, 0.30f, scale);
                 dst[index] = argb(color, r * vignette, g * vignette, b * vignette);
             }
         }
         Bitmap output = bitmapFromPixels(dst, width, height);
+        applyGrain(output, 0.020f, false);
         applyRedHalation(output);
         return output;
     }
@@ -361,9 +344,7 @@ public final class FilmProcessor {
         int height = raw.getHeight();
         int[] src = pixels(raw);
         int[] dst = new int[src.length];
-        int seed = random.nextInt();
         float scale = resolutionScale(width, height);
-        float grainBoost = grainStrength(scale);
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 int index = y * width + x;
@@ -391,16 +372,12 @@ public final class FilmProcessor {
                 g = contrast(g, 0.50f, 1.22f);
                 b = contrast(b, 0.50f, 1.22f);
 
-                // Independent R/G/B chroma noise instead of monochrome film grain.
-                r += scaledNoise(x, y, seed, scale) * 0.022f * grainBoost;
-                g += scaledNoise(x, y, seed + 101, scale) * 0.020f * grainBoost;
-                b += scaledNoise(x, y, seed + 202, scale) * 0.024f * grainBoost;
-
                 float vignette = vignetteMultiplier(x, y, width, height, 0.10f, 0.44f, scale);
                 dst[index] = argb(color, r * vignette, g * vignette, b * vignette);
             }
         }
         Bitmap output = bitmapFromPixels(dst, width, height);
+        applyGrain(output, 0.024f, true);
         drawDateStamp(output, FilmStyle.DateStampStyle.DIGITAL);
         return output;
     }
@@ -475,9 +452,7 @@ public final class FilmProcessor {
         int height = output.getHeight();
         int[] src = pixels(output);
         int[] dst = new int[src.length];
-        int seed = random.nextInt();
         float scale = resolutionScale(width, height);
-        float grainBoost = grainStrength(scale);
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 int index = y * width + x;
@@ -500,11 +475,6 @@ public final class FilmProcessor {
                 r = contrast(r, 0.45f, 1.18f);
                 g = contrast(g, 0.45f, 1.18f);
                 b = contrast(b, 0.45f, 1.18f);
-
-                float grain = scaledNoise(x, y, seed, scale) * 0.028f * grainBoost;
-                r += grain;
-                g += grain;
-                b += grain;
 
                 float vignette = vignetteMultiplier(x, y, width, height, 0.48f, 0.20f, scale);
                 dst[index] = argb(color, r * vignette, g * vignette, b * vignette);
@@ -544,6 +514,7 @@ public final class FilmProcessor {
             }
 
             applyHolgaGradeInPlace(output);
+            applyGrain(output, 0.028f, false);
             drawHolgaEdgeLeak(canvas, width, height);
             return output;
         } catch (RuntimeException error) {
@@ -660,27 +631,67 @@ public final class FilmProcessor {
         return 0.85f + 0.15f * resolutionScale;
     }
 
-    /**
-     * Bilinear noise sampled in resolution-scaled coordinates so film grain has the same visual
-     * size/density relative to the frame at 480P, 720P and 1080P.
-     */
-    private static float scaledNoise(int x, int y, int seed, float scale) {
-        if (scale <= 1.0001f) {
-            return noise(x, y, seed);
+    private void applyGrain(Bitmap output, float baseStrength, boolean chroma) {
+        int width = output.getWidth();
+        int height = output.getHeight();
+        float scale = resolutionScale(width, height);
+        int alpha = toByte(clamp01(baseStrength * grainStrength(scale) * 4f));
+        if (alpha <= 0) {
+            return;
         }
-        float sx = x / scale;
-        float sy = y / scale;
-        int x0 = (int) Math.floor(sx);
-        int y0 = (int) Math.floor(sy);
-        float fx = sx - x0;
-        float fy = sy - y0;
-        float n00 = noise(x0, y0, seed);
-        float n10 = noise(x0 + 1, y0, seed);
-        float n01 = noise(x0, y0 + 1, seed);
-        float n11 = noise(x0 + 1, y0 + 1, seed);
-        float top = n00 + (n10 - n00) * fx;
-        float bottom = n01 + (n11 - n01) * fx;
-        return top + (bottom - top) * fy;
+        Bitmap tile = chroma ? getChromaGrainTile() : getMonoGrainTile();
+        if (tile == null || tile.isRecycled()) {
+            return;
+        }
+        BitmapShader shader = new BitmapShader(
+                tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
+        Matrix matrix = new Matrix();
+        matrix.setTranslate(random.nextInt(GRAIN_TILE_SIZE), random.nextInt(GRAIN_TILE_SIZE));
+        shader.setLocalMatrix(matrix);
+        Paint grainPaint = new Paint();
+        grainPaint.setShader(shader);
+        grainPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.OVERLAY));
+        grainPaint.setAlpha(alpha);
+        new Canvas(output).drawRect(0f, 0f, width, height, grainPaint);
+    }
+
+    private static synchronized Bitmap getMonoGrainTile() {
+        if (monoGrainTile == null || monoGrainTile.isRecycled()) {
+            monoGrainTile = createGrainTile(false, 0x51A7C0DEL);
+        }
+        return monoGrainTile;
+    }
+
+    private static synchronized Bitmap getChromaGrainTile() {
+        if (chromaGrainTile == null || chromaGrainTile.isRecycled()) {
+            chromaGrainTile = createGrainTile(true, 0xCCD2005L);
+        }
+        return chromaGrainTile;
+    }
+
+    private static Bitmap createGrainTile(boolean chroma, long seed) {
+        int count = GRAIN_TILE_SIZE * GRAIN_TILE_SIZE;
+        int[] pixels = new int[count];
+        Random tileRandom = new Random(seed);
+        for (int i = 0; i < count; i++) {
+            int r;
+            int g;
+            int b;
+            if (chroma) {
+                r = tileRandom.nextInt(256);
+                g = tileRandom.nextInt(256);
+                b = tileRandom.nextInt(256);
+            } else {
+                r = tileRandom.nextInt(256);
+                g = r;
+                b = r;
+            }
+            pixels[i] = 0xFF000000 | (r << 16) | (g << 8) | b;
+        }
+        Bitmap tile = Bitmap.createBitmap(
+                GRAIN_TILE_SIZE, GRAIN_TILE_SIZE, Bitmap.Config.ARGB_8888);
+        tile.setPixels(pixels, 0, GRAIN_TILE_SIZE, 0, 0, GRAIN_TILE_SIZE, GRAIN_TILE_SIZE);
+        return tile;
     }
 
     private static float vignetteMultiplier(int x, int y, int width, int height,
@@ -692,13 +703,6 @@ public final class FilmProcessor {
         float distance = (float) Math.sqrt((nx * nx + ny * ny) * 0.5f);
         float scaledStrength = strength * (0.92f + 0.08f * resolutionScale);
         return 1f - scaledStrength * smoothstep(inner, 1f, distance);
-    }
-
-    private static float noise(int x, int y, int seed) {
-        int n = x * 374761393 + y * 668265263 + seed * 1274126177;
-        n = (n ^ (n >>> 13)) * 1274126177;
-        n ^= (n >>> 16);
-        return ((n & 0xFFFF) / 65535f) * 2f - 1f;
     }
 
     private float signedFraction(float minMagnitude, float maxMagnitude) {

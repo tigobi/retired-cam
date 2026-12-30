@@ -50,7 +50,7 @@ public class RevolverCylinderView extends View {
     private static final int MODE_SNAP = 2;
     private static final int MODE_SPIN = 3;
 
-    private static final float FRICTION_PER_SECOND = 2.55f;
+    private static final float FRICTION_PER_SECOND = 4.6f;
     private static final float MIN_FLING_VELOCITY = 32f;
     private static final float MAX_FLING_VELOCITY = 2600f;
     private static final long MAX_INERTIA_NANOS = 4_200_000_000L;
@@ -394,7 +394,7 @@ public class RevolverCylinderView extends View {
         forceNextSelectionNotification = true;
         float base = Math.round(angleDeg / RevolverPhysics.DEGREES_PER_SECTOR) * RevolverPhysics.DEGREES_PER_SECTOR;
         float target = base + chambers * RevolverPhysics.DEGREES_PER_SECTOR;
-        long duration = 260L + (chambers - 1) * 95L;
+        long duration = 125L + (chambers - 1) * 60L;
         startSnapMotion(target, duration, System.nanoTime(), false);
     }
 
@@ -418,7 +418,7 @@ public class RevolverCylinderView extends View {
         motionStartAngle = angleDeg;
         motionTargetAngle = target;
         motionStartNanos = now;
-        motionDurationMs = 1050f + extraChambers * 28f + random.nextInt(130);
+        motionDurationMs = 680f + extraChambers * 28f + random.nextInt(130);
         scheduleFrame();
     }
 
@@ -840,7 +840,7 @@ public class RevolverCylinderView extends View {
         }
         if (wasLongPress) {
             if (motionMode == MODE_IDLE) {
-                startSnapToNearest(160L);
+                startSnapToNearest(100L);
             }
             invalidate();
             return;
@@ -881,7 +881,7 @@ public class RevolverCylinderView extends View {
         }
         if (wasLongPress) {
             if (motionMode == MODE_IDLE) {
-                startSnapToNearest(160L);
+                startSnapToNearest(100L);
             }
             return;
         }
@@ -890,7 +890,7 @@ public class RevolverCylinderView extends View {
             float velocity = idleNanos > 150_000_000L ? 0f : smoothedDragVelocity;
             startInertiaOrSnap(velocity);
         } else {
-            startSnapToNearest(160L);
+            startSnapToNearest(100L);
         }
     }
 
@@ -906,7 +906,7 @@ public class RevolverCylinderView extends View {
             notifySelectionIfNeeded();
             return;
         }
-        long duration = Math.max(190L, Math.min(430L, 150L + (long) (delta * 1.45f)));
+        long duration = Math.max(110L, Math.min(185L, 110L + (long) (delta * 0.55f)));
         startSnapMotion(target, duration, System.nanoTime(), false);
     }
 
@@ -951,7 +951,7 @@ public class RevolverCylinderView extends View {
     private void startInertiaOrSnap(float velocityDegPerSec) {
         float clamped = Math.max(-MAX_FLING_VELOCITY, Math.min(MAX_FLING_VELOCITY, velocityDegPerSec));
         if (Math.abs(clamped) < 70f) {
-            startSnapToNearest(180L);
+            startSnapToNearest(100L);
             return;
         }
         angularVelocityDegPerSec = clamped;
@@ -1001,7 +1001,7 @@ public class RevolverCylinderView extends View {
             boolean timedOut = now - inertiaStartNanos > MAX_INERTIA_NANOS;
             if (slow || timedOut) {
                 angularVelocityDegPerSec = 0f;
-                startSnapMotion(RevolverPhysics.snapTarget(angleDeg), 190L, now, false);
+                startSnapMotion(RevolverPhysics.snapTarget(angleDeg), 100L, now, false);
             } else {
                 invalidate();
                 scheduleFrame();

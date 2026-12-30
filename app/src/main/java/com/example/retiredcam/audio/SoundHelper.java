@@ -5,10 +5,14 @@ import android.media.AudioFormat;
 import android.media.AudioTrack;
 import android.util.Log;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+
 /**
  * Procedural camera sounds synthesized at runtime as 16-bit mono 44.1 kHz PCM.
- * Static AudioTrack buffers are preloaded once; ticks use a three-voice round-robin pool so very
- * fast cylinder spinning restarts a voice instead of racing the single tick track.
+ * PCM buffers and static AudioTracks are prepared once on a dedicated audio thread; UI callers only
+ * enqueue preallocated playback commands, so tick/shutter calls never synthesize or open tracks.
  */
 public final class SoundHelper {
     private static final String TAG = "SoundHelper";
@@ -16,15 +20,75 @@ public final class SoundHelper {
     private static final int TICK_VOICES = 3;
     private static final double TWO_PI = Math.PI * 2.0;
 
-    private final Object lock = new Object();
+    private final ExecutorService audioExecutor;
     private final AudioTrack[] tickTracks = new AudioTrack[TICK_VOICES];
-    private final AudioTrack shutterTrack;
-    private final AudioTrack reloadTrack;
-    private final AudioTrack lensWhirTrack;
+    private AudioTrack shutterTrack;
+    private AudioTrack reloadTrack;
+    private AudioTrack lensWhirTrack;
     private int nextTickVoice;
-    private boolean released;
+    private volatile boolean released;
+
+    private final Runnable initializeCommand = this::initializeAudio;
+    private final Runnable tickCommand = this::playTickOnAudioThread;
+    private final Runnable shutterCommand = this::playShutterOnAudioThread;
+    private final Runnable reloadCommand = this::playReloadOnAudioThread;
+    private final Runnable lensWhirCommand = this::playLensWhirOnAudioThread;
+    private final Runnable releaseCommand = this::releaseOnAudioThread;
 
     public SoundHelper() {
+        audioExecutor = Executors.newSingleThreadExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "RetiredCam-Audio");
+            thread.setDaemon(true);
+            return thread;
+        });
+        audioExecutor.execute(initializeCommand);
+    }
+
+    public void playTick() {
+        executeIfActive(tickCommand);
+    }
+
+    public void playShutter() {
+        executeIfActive(shutterCommand);
+    }
+
+    public void playReload() {
+        executeIfActive(reloadCommand);
+    }
+
+    public void playLensWhir() {
+        executeIfActive(lensWhirCommand);
+    }
+
+    public void release() {
+        if (released) {
+            return;
+        }
+        released = true;
+        try {
+            audioExecutor.execute(releaseCommand);
+        } catch (RejectedExecutionException ignored) {
+            // Executor already stopped; nothing left to release.
+        } finally {
+            audioExecutor.shutdown();
+        }
+    }
+
+    private void executeIfActive(Runnable command) {
+        if (released) {
+            return;
+        }
+        try {
+            audioExecutor.execute(command);
+        } catch (RejectedExecutionException ignored) {
+            // Shutdown is already in progress.
+        }
+    }
+
+    private void initializeAudio() {
+        if (released) {
+            return;
+        }
         short[] tickPcm = buildTickPcm();
         short[] shutterPcm = buildShutterPcm();
         short[] reloadPcm = buildReloadPcm();
@@ -38,57 +102,43 @@ public final class SoundHelper {
         lensWhirTrack = createStaticTrack(lensWhirPcm, "lens-whir");
     }
 
-    public void playTick() {
-        synchronized (lock) {
-            if (released) {
-                return;
-            }
-            int voice = nextTickVoice;
-            nextTickVoice = (nextTickVoice + 1) % TICK_VOICES;
-            replay(tickTracks[voice], "tick");
+    private void playTickOnAudioThread() {
+        if (released) {
+            return;
         }
+        int voice = nextTickVoice;
+        nextTickVoice = (nextTickVoice + 1) % TICK_VOICES;
+        replay(tickTracks[voice], "tick");
     }
 
-    public void playShutter() {
-        synchronized (lock) {
-            if (released) {
-                return;
-            }
+    private void playShutterOnAudioThread() {
+        if (!released) {
             replay(shutterTrack, "shutter");
         }
     }
 
-    public void playReload() {
-        synchronized (lock) {
-            if (released) {
-                return;
-            }
+    private void playReloadOnAudioThread() {
+        if (!released) {
             replay(reloadTrack, "reload");
         }
     }
 
-    public void playLensWhir() {
-        synchronized (lock) {
-            if (released) {
-                return;
-            }
+    private void playLensWhirOnAudioThread() {
+        if (!released) {
             replay(lensWhirTrack, "lens-whir");
         }
     }
 
-    public void release() {
-        synchronized (lock) {
-            if (released) {
-                return;
-            }
-            released = true;
-            for (AudioTrack track : tickTracks) {
-                releaseTrack(track);
-            }
-            releaseTrack(shutterTrack);
-            releaseTrack(reloadTrack);
-            releaseTrack(lensWhirTrack);
+    private void releaseOnAudioThread() {
+        for (AudioTrack track : tickTracks) {
+            releaseTrack(track);
         }
+        releaseTrack(shutterTrack);
+        releaseTrack(reloadTrack);
+        releaseTrack(lensWhirTrack);
+        shutterTrack = null;
+        reloadTrack = null;
+        lensWhirTrack = null;
     }
 
     private static AudioTrack createStaticTrack(short[] pcm, String name) {
