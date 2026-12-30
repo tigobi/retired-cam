@@ -21,7 +21,7 @@ public class FilmStyleTest {
 
     @Test
     public void dialLabelsIdentifyEachStyle() {
-        assertEquals("GR40", FilmStyle.GR_IIIX.getDialLabel());
+        assertEquals("EXP98", FilmStyle.EXP_98.getDialLabel());
         assertEquals("T2", FilmStyle.CONTAX_T2.getDialLabel());
         assertEquals("SX70", FilmStyle.POLAROID_SX70.getDialLabel());
         assertEquals("800T", FilmStyle.CINE_800T.getDialLabel());
@@ -30,31 +30,38 @@ public class FilmStyleTest {
     }
 
     @Test
-    public void iconicCameraMetadataMatchesSpecification() {
-        assertCamera(FilmStyle.GR_IIIX, "GR IIIx \u00B7 40MM", 40,
-                0xFFF5F5F5, FilmStyle.DateStampStyle.NONE, false,
-                HighlightBloomStyle.NONE);
-        assertCamera(FilmStyle.CONTAX_T2, "CONTAX T2 \u00B7 38MM", 38,
+    public void cameraMetadataMatchesUpgradedLineupWithoutFocalSuffixes() {
+        assertCamera(FilmStyle.EXP_98, "EXP '98",
+                0xFFFFE0EE, FilmStyle.DateStampStyle.NONE, false,
+                HighlightBloomStyle.EXPIRED_MAGENTA, "RetiredCam EXP '98");
+        assertCamera(FilmStyle.CONTAX_T2, "CONTAX T2",
                 0xFFFFF0D6, FilmStyle.DateStampStyle.QUARTZ, false,
-                HighlightBloomStyle.WARM_PRO_MIST);
-        assertCamera(FilmStyle.POLAROID_SX70, "SX-70 \u00B7 35MM", 35,
-                0xFFF0F6FF, FilmStyle.DateStampStyle.NONE, false,
-                HighlightBloomStyle.INSTANT_GLOW);
-        assertCamera(FilmStyle.CINE_800T, "CINE 800T \u00B7 28MM", 28,
+                HighlightBloomStyle.WARM_PRO_MIST, "RetiredCam Contax T2");
+        assertCamera(FilmStyle.POLAROID_SX70, "SX-70",
+                0xFFFFF5DD, FilmStyle.DateStampStyle.NONE, false,
+                HighlightBloomStyle.INSTANT_GLOW, "RetiredCam SX-70");
+        assertCamera(FilmStyle.CINE_800T, "CINE 800T",
                 0xFFE8F6FF, FilmStyle.DateStampStyle.NONE, false,
-                HighlightBloomStyle.RED_HALATION);
-        assertCamera(FilmStyle.CCD_2005, "CCD 2005 \u00B7 28MM", 28,
+                HighlightBloomStyle.RED_HALATION, "RetiredCam Cine 800T");
+        assertCamera(FilmStyle.CCD_2005, "CCD 2005",
                 0xFFEBF3FF, FilmStyle.DateStampStyle.DIGITAL, false,
-                HighlightBloomStyle.CCD_SPECULAR);
-        assertCamera(FilmStyle.HOLGA_2X, "HOLGA 2\u00D7 \u00B7 50MM", 50,
+                HighlightBloomStyle.CCD_SPECULAR, "RetiredCam CCD 2005");
+        assertCamera(FilmStyle.HOLGA_2X, "HOLGA 2\u00D7",
                 0xFFFFEAD0, FilmStyle.DateStampStyle.NONE, true,
-                HighlightBloomStyle.NONE);
-        assertEquals("RetiredCam GR-IIIx (40mm)", FilmStyle.GR_IIIX.getExifCameraModel());
+                HighlightBloomStyle.NONE, "RetiredCam Holga 2x");
+        for (FilmStyle style : FilmStyle.values()) {
+            assertFalse(style.getHudName().contains("MM"));
+            assertFalse(style.getHudName().contains("40"));
+            assertFalse(style.getHudName().contains("38"));
+            assertFalse(style.getHudName().contains("35"));
+            assertFalse(style.getHudName().contains("28"));
+            assertFalse(style.getHudName().contains("50"));
+        }
     }
 
     @Test
     public void highlightBloomProfilesMatchExactSpecs() {
-        assertBloom(HighlightBloomStyle.WARM_PRO_MIST, 0xFFFFE6C4, 195, 0.36f,
+        assertBloom(HighlightBloomStyle.WARM_PRO_MIST, 0xFFFFE2B8, 196, 0.36f,
                 HighlightBloomStyle.Mode.WIDE);
         assertBloom(HighlightBloomStyle.INSTANT_GLOW, 0xFFFFF5DD, 190, 0.30f,
                 HighlightBloomStyle.Mode.WIDE);
@@ -62,19 +69,23 @@ public class FilmStyleTest {
                 HighlightBloomStyle.Mode.DUAL_LAYER);
         assertBloom(HighlightBloomStyle.CCD_SPECULAR, 0xFFE6F2FF, 202, 0.42f,
                 HighlightBloomStyle.Mode.TIGHT);
+        assertBloom(HighlightBloomStyle.EXPIRED_MAGENTA, 0xFFFF78B8, 188, 0.48f,
+                HighlightBloomStyle.Mode.WIDE);
     }
 
     @Test
     public void legacyPersistedNamesMigrateSafelyWithoutThrowing() {
         assertSame(FilmStyle.CONTAX_T2, FilmStyle.fromStoredName("WARM_FILM"));
         assertSame(FilmStyle.CINE_800T, FilmStyle.fromStoredName("COLD_NIGHT"));
-        assertSame(FilmStyle.GR_IIIX, FilmStyle.fromStoredName("HARD_BW"));
+        assertSame(FilmStyle.EXP_98, FilmStyle.fromStoredName("HARD_BW"));
+        assertSame(FilmStyle.EXP_98, FilmStyle.fromStoredName("GR_IIIX"));
+        assertSame(FilmStyle.EXP_98, FilmStyle.fromStoredName("gr_iiix"));
         assertSame(FilmStyle.HOLGA_2X, FilmStyle.fromStoredName("LOMO_CROSS"));
         assertSame(FilmStyle.CCD_2005, FilmStyle.fromStoredName("CCD_2005"));
+        assertSame(FilmStyle.EXP_98, FilmStyle.fromStoredName("EXP_98"));
         assertSame(FilmStyle.HOLGA_2X, FilmStyle.fromStoredName("DOUBLE_EXPOSURE"));
         assertSame(FilmStyle.HOLGA_2X, FilmStyle.fromStoredName(" \u0000double_exposure "));
         assertSame(FilmStyle.POLAROID_SX70, FilmStyle.fromStoredName("MJU_II"));
-        assertSame(FilmStyle.GR_IIIX, FilmStyle.fromStoredName("GR_IIIX"));
         assertSame(FilmStyle.POLAROID_SX70, FilmStyle.fromStoredName("polaroid_sx70"));
         assertNull(FilmStyle.fromStoredName("UNKNOWN_CAMERA"));
         assertNull(FilmStyle.fromStoredName(null));
@@ -83,18 +94,16 @@ public class FilmStyleTest {
                 FilmStyle.fromStoredNameOrFallback("UNKNOWN_CAMERA", FilmStyle.CCD_2005));
     }
 
-    private static void assertCamera(FilmStyle style, String hudName, int focalMm,
-                                     int flashTint,
+    private static void assertCamera(FilmStyle style, String hudName, int flashTint,
                                      FilmStyle.DateStampStyle dateStyle, boolean doubleExposure,
-                                     HighlightBloomStyle bloomStyle) {
+                                     HighlightBloomStyle bloomStyle, String exifModel) {
         assertEquals(hudName, style.getHudName());
-        assertEquals(focalMm, style.getNativeFocalLengthMm());
         assertEquals(flashTint, style.getScreenFlashTint());
         assertEquals(dateStyle, style.getDateStampStyle());
         assertEquals(dateStyle != FilmStyle.DateStampStyle.NONE, style.hasDateStamp());
         assertEquals(doubleExposure, style.isDoubleExposure());
         assertEquals(bloomStyle, style.getHighlightBloomStyle());
-        assertFalse(style.getExifCameraModel().isEmpty());
+        assertEquals(exifModel, style.getExifCameraModel());
     }
 
     private static void assertBloom(HighlightBloomStyle style, int tint, int threshold,

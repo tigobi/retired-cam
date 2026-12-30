@@ -92,6 +92,7 @@ import com.example.retiredcam.logic.AutoBurstController;
 import com.example.retiredcam.logic.CameraAspectRatio;
 import com.example.retiredcam.logic.ChamberManager;
 import com.example.retiredcam.logic.DeviceOrientationMapper;
+import com.example.retiredcam.logic.FilmColorGrade;
 import com.example.retiredcam.logic.FilmStyle;
 import com.example.retiredcam.logic.FlashController;
 import com.example.retiredcam.logic.FocalLengthMapper;
@@ -780,72 +781,16 @@ public class MainActivity extends AppCompatActivity {
         if (previewFilters[index] != null) {
             return previewFilters[index];
         }
-        float rGain;
-        float gGain;
-        float bGain;
-        float saturation;
-        float contrast;
-        float liftR;
-        float liftG;
-        float liftB;
-        switch (style) {
-            case GR_IIIX:
-                rGain = 1.00f; gGain = 1.00f; bGain = 1.00f;
-                saturation = 0.00f; contrast = 1.38f;
-                liftR = 0.000f; liftG = 0.000f; liftB = 0.000f;
-                break;
-            case CONTAX_T2:
-                rGain = 1.07f; gGain = 1.00f; bGain = 0.85f;
-                saturation = 1.10f; contrast = 1.06f;
-                liftR = 0.055f; liftG = 0.051f; liftB = 0.043f;
-                break;
-            case POLAROID_SX70:
-                rGain = 1.00f; gGain = 1.00f; bGain = 1.00f;
-                saturation = 0.84f; contrast = 0.90f;
-                liftR = 0.080f; liftG = 0.100f; liftB = 0.104f;
-                break;
-            case CINE_800T:
-                rGain = 1.04f; gGain = 1.01f; bGain = 0.94f;
-                saturation = 1.08f; contrast = 1.18f;
-                liftR = 0.000f; liftG = 0.025f; liftB = 0.065f;
-                break;
-            case CCD_2005:
-                rGain = 1.06f; gGain = 1.02f; bGain = 1.07f;
-                saturation = 1.24f; contrast = 1.20f;
-                liftR = 0.010f; liftG = 0.025f; liftB = 0.045f;
-                break;
-            case HOLGA_2X:
-            default:
-                rGain = 1.10f; gGain = 1.02f; bGain = 0.88f;
-                saturation = 1.22f; contrast = 1.16f;
-                liftR = 0.015f; liftG = 0.015f; liftB = 0.005f;
-                break;
-        }
-        float lr = 0.213f;
-        float lg = 0.715f;
-        float lb = 0.072f;
-        float a = lr * (1f - saturation);
-        float b = lg * (1f - saturation);
-        float c = lb * (1f - saturation);
-        float baseOffset = 128f * (1f - contrast);
-        float[] matrix = {
-                contrast * rGain * (a + saturation), contrast * rGain * b, contrast * rGain * c, 0f,
-                baseOffset + liftR * 255f,
-                contrast * gGain * a, contrast * gGain * (b + saturation), contrast * gGain * c, 0f,
-                baseOffset + liftG * 255f,
-                contrast * bGain * a, contrast * bGain * b, contrast * bGain * (c + saturation), 0f,
-                baseOffset + liftB * 255f,
-                0f, 0f, 0f, 1f, 0f
-        };
-        ColorFilter filter = new ColorMatrixColorFilter(new ColorMatrix(matrix));
+        ColorFilter filter = new ColorMatrixColorFilter(
+                new ColorMatrix(FilmColorGrade.previewMatrix(style)));
         previewFilters[index] = filter;
         return filter;
     }
 
     private static float vignetteAlphaFor(FilmStyle style) {
         switch (style) {
-            case GR_IIIX:
-                return 0.55f;
+            case EXP_98:
+                return 0.62f;
             case CONTAX_T2:
                 return 0.42f;
             case POLAROID_SX70:

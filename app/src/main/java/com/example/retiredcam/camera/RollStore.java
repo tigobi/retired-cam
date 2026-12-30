@@ -72,7 +72,7 @@ public final class RollStore {
                         String styleTag = mapped != null ? mapped.name() : rawStyleTag;
                         String fallbackModel = mapped != null
                                 ? mapped.getExifCameraModel() : MediaStoreSaver.EXIF_MODEL;
-                        int fallbackFocal = mapped != null ? mapped.getNativeFocalLengthMm() : 0;
+                        int fallbackFocal = 0;
                         String exifModel = item.optString("model", "");
                         if (exifModel == null || exifModel.isEmpty()) {
                             exifModel = fallbackModel;
@@ -105,8 +105,7 @@ public final class RollStore {
             throws IOException {
         FilmStyle mapped = FilmStyle.fromStoredName(styleTag);
         String model = mapped != null ? mapped.getExifCameraModel() : MediaStoreSaver.EXIF_MODEL;
-        int focal = mapped != null ? mapped.getNativeFocalLengthMm() : 0;
-        return saveFrame(processed, styleTag, timestampMillis, model, focal);
+        return saveFrame(processed, styleTag, timestampMillis, model, 0);
     }
 
     public synchronized RollFrame saveFrame(Bitmap processed, String styleTag, long timestampMillis,
@@ -117,9 +116,7 @@ public final class RollStore {
         String canonicalModel = exifModel == null || exifModel.isEmpty()
                 ? (mapped != null ? mapped.getExifCameraModel() : MediaStoreSaver.EXIF_MODEL)
                 : exifModel;
-        int canonicalFocal = focalLength35mm > 0
-                ? focalLength35mm
-                : (mapped != null ? mapped.getNativeFocalLengthMm() : 0);
+        int canonicalFocal = Math.max(0, focalLength35mm);
         ensureRollDirectory();
         List<RollFrame> frames = loadFrames();
         if (frames.size() >= ROLL_CAPACITY) {

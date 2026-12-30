@@ -17,6 +17,7 @@ import android.util.Log;
 
 import com.example.retiredcam.logic.BitmapUtils;
 import com.example.retiredcam.logic.CameraAspectRatio;
+import com.example.retiredcam.logic.FilmColorGrade;
 import com.example.retiredcam.logic.FilmStyle;
 import com.example.retiredcam.logic.FrameTransformCalculator;
 import com.example.retiredcam.logic.HighlightBloomStyle;
@@ -307,79 +308,27 @@ public final class FilmProcessor {
     }
 
     private static ColorMatrixColorFilter baseColorFilter(FilmStyle style) {
-        float rGain;
-        float gGain;
-        float bGain;
-        float saturation;
-        float contrast;
-        float liftR;
-        float liftG;
-        float liftB;
-        switch (style) {
-            case GR_IIIX:
-                rGain = 1.00f; gGain = 1.00f; bGain = 1.00f;
-                saturation = 0.00f; contrast = 1.38f;
-                liftR = 0.000f; liftG = 0.000f; liftB = 0.000f;
-                break;
-            case CONTAX_T2:
-                rGain = 1.07f; gGain = 1.00f; bGain = 0.85f;
-                saturation = 1.10f; contrast = 1.06f;
-                liftR = 0.055f; liftG = 0.051f; liftB = 0.043f;
-                break;
-            case POLAROID_SX70:
-                rGain = 1.00f; gGain = 1.00f; bGain = 1.00f;
-                saturation = 0.84f; contrast = 0.90f;
-                liftR = 0.080f; liftG = 0.100f; liftB = 0.104f;
-                break;
-            case CINE_800T:
-                rGain = 1.04f; gGain = 1.01f; bGain = 0.94f;
-                saturation = 1.08f; contrast = 1.18f;
-                liftR = 0.000f; liftG = 0.025f; liftB = 0.065f;
-                break;
-            case CCD_2005:
-                rGain = 1.06f; gGain = 1.02f; bGain = 1.07f;
-                saturation = 1.24f; contrast = 1.20f;
-                liftR = 0.010f; liftG = 0.025f; liftB = 0.045f;
-                break;
-            case HOLGA_2X:
-            default:
-                rGain = 1.00f; gGain = 1.00f; bGain = 1.00f;
-                saturation = 1.00f; contrast = 1.00f;
-                liftR = 0.000f; liftG = 0.000f; liftB = 0.000f;
-                break;
-        }
-        float lr = 0.213f;
-        float lg = 0.715f;
-        float lb = 0.072f;
-        float a = lr * (1f - saturation);
-        float b = lg * (1f - saturation);
-        float c = lb * (1f - saturation);
-        float baseOffset = 128f * (1f - contrast);
-        float[] matrix = {
-                contrast * rGain * (a + saturation), contrast * rGain * b, contrast * rGain * c, 0f,
-                baseOffset + liftR * 255f,
-                contrast * gGain * a, contrast * gGain * (b + saturation), contrast * gGain * c, 0f,
-                baseOffset + liftG * 255f,
-                contrast * bGain * a, contrast * bGain * b, contrast * bGain * (c + saturation), 0f,
-                baseOffset + liftB * 255f,
-                0f, 0f, 0f, 1f, 0f
-        };
-        return new ColorMatrixColorFilter(new ColorMatrix(matrix));
+        return new ColorMatrixColorFilter(new ColorMatrix(FilmColorGrade.captureMatrix(style)));
     }
 
     private Bitmap applyOptics(Bitmap framed, FilmStyle style, long captureTimeMillis) {
         switch (style) {
-            case GR_IIIX:
-                applyVignette(framed, 0.18f, 0.36f);
-                applyGrain(framed, 0.032f, false);
+            case EXP_98:
+                // Bold expired film: magenta-violet base matrix, medium optical vignette, coarse
+                // analog grain and a pink-magenta two-pass highlight glow.
+                applyVignette(framed, 0.26f, 0.32f);
+                applyGrain(framed, 0.046f, false);
+                applyHighlightBloom(framed, HighlightBloomStyle.EXPIRED_MAGENTA);
                 return framed;
             case CONTAX_T2:
+                // Punchy golden Kodak Gold look with crisp deep blacks, fine grain, light vignette.
                 applyVignette(framed, 0.14f, 0.40f);
-                applyGrain(framed, 0.030f, false);
+                applyGrain(framed, 0.024f, false);
                 applyHighlightBloom(framed, HighlightBloomStyle.WARM_PRO_MIST);
                 RetroStampRenderer.draw(framed, FilmStyle.CONTAX_T2, captureTimeMillis);
                 return framed;
             case POLAROID_SX70:
+                // Soft faded mint-cream instant film, medium grain and soft vignette.
                 applyVignette(framed, 0.22f, 0.30f);
                 applyGrain(framed, 0.040f, false);
                 applyHighlightBloom(framed, HighlightBloomStyle.INSTANT_GLOW);

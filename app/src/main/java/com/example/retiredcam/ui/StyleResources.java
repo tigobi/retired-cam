@@ -19,8 +19,8 @@ public final class StyleResources {
     @StringRes
     public static int labelRes(FilmStyle style) {
         switch (style) {
-            case GR_IIIX:
-                return R.string.camera_gr_iiix;
+            case EXP_98:
+                return R.string.camera_exp_98;
             case CONTAX_T2:
                 return R.string.camera_contax_t2;
             case POLAROID_SX70:

@@ -198,7 +198,7 @@ public class ChamberManagerTest {
         ChamberManager manager = new ChamberManager(4L);
         FilmStyle original = manager.getChamberStyle(0);
         FilmStyle[] copy = manager.getChambers();
-        copy[0] = original == FilmStyle.GR_IIIX ? FilmStyle.HOLGA_2X : FilmStyle.GR_IIIX;
+        copy[0] = original == FilmStyle.EXP_98 ? FilmStyle.HOLGA_2X : FilmStyle.EXP_98;
 
         assertEquals(original, manager.getCurrentStyle());
         assertEquals(original, manager.getChamberStyle(0));
