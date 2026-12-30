@@ -3,7 +3,7 @@ package com.example.retiredcam.logic;
 import java.util.Objects;
 
 /**
- * Pure session state for DOUBLE_EXPOSURE.
+ * Pure session state for the HOLGA_2X double-exposure camera.
  *
  * <p>LIVE uses a true two-tap sequence: the first exposure is retained in memory and the next tap
  * commits the pair. BLIND always uses an automatic rapid double-burst because the user cannot see
@@ -22,7 +22,7 @@ public final class DoubleExposureState {
 
     public Plan planFor(boolean liveMode, FilmStyle style) {
         Objects.requireNonNull(style, "style");
-        if (style != FilmStyle.DOUBLE_EXPOSURE) {
+        if (!style.isDoubleExposure()) {
             return Plan.SINGLE;
         }
         if (!liveMode) {

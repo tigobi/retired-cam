@@ -19,6 +19,7 @@ import android.graphics.ColorMatrixColorFilter;
 import android.graphics.ImageFormat;
 import android.graphics.Paint;
 import android.graphics.drawable.ColorDrawable;
+import android.hardware.camera2.CameraCharacteristics;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -28,6 +29,7 @@ import android.util.Log;
 import android.util.Range;
 import android.util.Rational;
 import android.util.Size;
+import android.util.SizeF;
 import android.view.Display;
 import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
@@ -47,6 +49,7 @@ import androidx.activity.EdgeToEdge;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
+import androidx.annotation.OptIn;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.camera.core.Camera;
 import androidx.camera.core.CameraControl;
@@ -60,6 +63,8 @@ import androidx.camera.core.ImageProxy;
 import androidx.camera.core.MeteringPoint;
 import androidx.camera.core.Preview;
 import androidx.camera.core.ZoomState;
+import androidx.camera.camera2.interop.Camera2CameraInfo;
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop;
 import androidx.camera.core.resolutionselector.AspectRatioStrategy;
 import androidx.camera.core.resolutionselector.ResolutionSelector;
 import androidx.camera.core.resolutionselector.ResolutionStrategy;
@@ -81,6 +86,7 @@ import com.example.retiredcam.logic.ChamberManager;
 import com.example.retiredcam.logic.DoubleExposureState;
 import com.example.retiredcam.logic.FilmStyle;
 import com.example.retiredcam.logic.FlashController;
+import com.example.retiredcam.logic.FocalLengthMapper;
 import com.example.retiredcam.logic.ResolutionPreset;
 import com.google.common.util.concurrent.ListenableFuture;
 
@@ -108,10 +114,9 @@ public class MainActivity extends AppCompatActivity {
     private static final long SCREEN_FLASH_FADE_OUT_MS = 120L;
     private static final long SCREEN_FLASH_MIN_TIMEOUT_MS = 800L;
     private static final long SCREEN_FLASH_MAX_TIMEOUT_MS = 3000L;
-    private static final int DEFAULT_SCREEN_FLASH_TINT = 0xFFF2E0;
+    private static final int BLIND_NEUTRAL_FOCAL_MM = 28;
     private static final float DOUBLE_GHOST_ALPHA = 0.42f;
     private static final float SECOND_BURST_FLASH_ALPHA = 0.58f;
-    private static final float[] ZOOM_RATIOS = {1.0f, 1.5f, 2.0f};
     private static final String STATE_PREFS = ResolutionPreset.PREFS_NAME;
     private static final String KEY_FRAME_COUNTER = "frame_counter";
     private static final String KEY_ROLL_MODE = "roll_mode";
@@ -212,8 +217,10 @@ public class MainActivity extends AppCompatActivity {
     private Range<Integer> exposureRange;
     private float exposureStep;
     private int exposureIndex;
-    private int zoomStepIndex;
     private int zoomRequestGeneration;
+    private float nativeEquivalentFocalMm = FocalLengthMapper.FALLBACK_NATIVE_EQUIVALENT_MM;
+    private int currentFocalLengthMm = Math.round(FocalLengthMapper.FALLBACK_NATIVE_EQUIVALENT_MM);
+    private boolean manualFocalOverride;
     private float currentZoomRatio = 1.0f;
     private boolean isCapturing;
     private boolean permissionRequestedThisSession;
@@ -438,6 +445,9 @@ public class MainActivity extends AppCompatActivity {
                 chamberManager.setChamber(chamberIndex);
                 updateLivePreview();
                 updateFirePrompt();
+                if (liveMode) {
+                    applyFocalForCurrentMode();
+                }
             }
 
             @Override
@@ -497,6 +507,8 @@ public class MainActivity extends AppCompatActivity {
         updateLiveModeUi();
         updateLivePreview();
         updateFirePrompt();
+        applyFocalForCurrentMode();
+        updateZoomUi();
     }
 
     private void updateLiveModeUi() {
@@ -606,6 +618,9 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         FilmStyle style = chamberManager.getCurrentStyle();
+        if (frontFillBorder != null) {
+            frontFillBorder.setFlashTintColor(currentScreenFlashTint());
+        }
         if (!liveMode) {
             previewFilterPaint.setColorFilter(null);
             previewView.setLayerType(View.LAYER_TYPE_NONE, null);
@@ -633,36 +648,36 @@ public class MainActivity extends AppCompatActivity {
         float liftG;
         float liftB;
         switch (style) {
-            case CCD_2005:
-                rGain = 0.92f; gGain = 1.03f; bGain = 1.08f;
-                saturation = 1.10f; contrast = 1.12f;
-                liftR = 0.010f; liftG = 0.025f; liftB = 0.040f;
-                break;
-            case WARM_FILM:
-                rGain = 1.10f; gGain = 1.00f; bGain = 0.84f;
-                saturation = 1.06f; contrast = 1.04f;
-                liftR = 0.050f; liftG = 0.040f; liftB = 0.025f;
-                break;
-            case COLD_NIGHT:
-                rGain = 0.90f; gGain = 1.01f; bGain = 1.11f;
-                saturation = 1.02f; contrast = 1.10f;
-                liftR = 0.000f; liftG = 0.015f; liftB = 0.035f;
-                break;
-            case HARD_BW:
+            case GR_IIIX:
                 rGain = 1.00f; gGain = 1.00f; bGain = 1.00f;
-                saturation = 0.00f; contrast = 1.48f;
+                saturation = 0.00f; contrast = 1.56f;
                 liftR = 0.000f; liftG = 0.000f; liftB = 0.000f;
                 break;
-            case LOMO_CROSS:
-                rGain = 1.08f; gGain = 0.98f; bGain = 1.06f;
-                saturation = 1.40f; contrast = 1.16f;
-                liftR = 0.010f; liftG = 0.010f; liftB = 0.010f;
+            case CONTAX_T2:
+                rGain = 1.08f; gGain = 1.00f; bGain = 0.86f;
+                saturation = 1.08f; contrast = 1.08f;
+                liftR = 0.050f; liftG = 0.044f; liftB = 0.038f;
                 break;
-            case DOUBLE_EXPOSURE:
+            case MJU_II:
+                rGain = 1.03f; gGain = 1.02f; bGain = 0.98f;
+                saturation = 1.10f; contrast = 1.18f;
+                liftR = 0.015f; liftG = 0.035f; liftB = 0.028f;
+                break;
+            case CINE_800T:
+                rGain = 1.03f; gGain = 1.00f; bGain = 0.92f;
+                saturation = 1.08f; contrast = 1.15f;
+                liftR = 0.000f; liftG = 0.025f; liftB = 0.045f;
+                break;
+            case CCD_2005:
+                rGain = 1.07f; gGain = 1.01f; bGain = 1.06f;
+                saturation = 1.32f; contrast = 1.22f;
+                liftR = 0.010f; liftG = 0.020f; liftB = 0.035f;
+                break;
+            case HOLGA_2X:
             default:
-                rGain = 1.03f; gGain = 0.99f; bGain = 1.04f;
-                saturation = 1.06f; contrast = 1.06f;
-                liftR = 0.010f; liftG = 0.005f; liftB = 0.015f;
+                rGain = 1.10f; gGain = 1.02f; bGain = 0.88f;
+                saturation = 1.38f; contrast = 1.16f;
+                liftR = 0.015f; liftG = 0.015f; liftB = 0.005f;
                 break;
         }
         float lr = 0.213f;
@@ -688,19 +703,19 @@ public class MainActivity extends AppCompatActivity {
 
     private static float vignetteAlphaFor(FilmStyle style) {
         switch (style) {
-            case HARD_BW:
-                return 0.88f;
-            case LOMO_CROSS:
-                return 1.0f;
-            case COLD_NIGHT:
-                return 0.68f;
-            case DOUBLE_EXPOSURE:
-                return 0.58f;
-            case CCD_2005:
+            case GR_IIIX:
                 return 0.55f;
-            case WARM_FILM:
+            case CONTAX_T2:
+                return 0.42f;
+            case MJU_II:
+                return 0.68f;
+            case CINE_800T:
+                return 0.62f;
+            case CCD_2005:
+                return 0.38f;
+            case HOLGA_2X:
             default:
-                return 0.50f;
+                return 1.0f;
         }
     }
 
@@ -750,10 +765,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         FilmStyle style = chamberManager.getCurrentStyle();
-        int presetRes = style == FilmStyle.DOUBLE_EXPOSURE
-                ? R.string.fire_preset_double
-                : StyleResources.labelRes(style);
-        firePromptText.setText(presetRes);
+        firePromptText.setText(style.getHudName());
     }
 
     private void startDoubleExposureFirePromptPulse() {
@@ -943,8 +955,10 @@ public class MainActivity extends AppCompatActivity {
         exposureRange = null;
         exposureStep = 0f;
         exposureIndex = 0;
-        zoomStepIndex = 0;
         zoomRequestGeneration++;
+        nativeEquivalentFocalMm = FocalLengthMapper.FALLBACK_NATIVE_EQUIVALENT_MM;
+        currentFocalLengthMm = Math.round(FocalLengthMapper.FALLBACK_NATIVE_EQUIVALENT_MM);
+        manualFocalOverride = false;
         currentZoomRatio = 1.0f;
     }
 
@@ -975,8 +989,10 @@ public class MainActivity extends AppCompatActivity {
             hasFlashUnit = camera.getCameraInfo().hasFlashUnit();
             applyFlashSettingsToCapture(capture);
             configureExposure(camera);
+            nativeEquivalentFocalMm = readNativeEquivalentFocalLength(camera);
             observeZoom(camera);
             cameraBound = true;
+            applyFocalForCurrentMode();
             return true;
         } catch (RuntimeException error) {
             Log.w(TAG, "Unable to bind camera lens " + facing, error);
@@ -985,7 +1001,6 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void configureExposure(Camera camera) {
-        zoomStepIndex = 0;
         ExposureState state = camera.getCameraInfo().getExposureState();
         exposureSupported = state.isExposureCompensationSupported();
         if (exposureSupported) {
@@ -1007,14 +1022,35 @@ public class MainActivity extends AppCompatActivity {
         return Math.max(exposureRange.getLower(), Math.min(exposureRange.getUpper(), index));
     }
 
+    @OptIn(markerClass = ExperimentalCamera2Interop.class)
+    @SuppressWarnings("deprecation")
+    private float readNativeEquivalentFocalLength(Camera camera) {
+        try {
+            Camera2CameraInfo cameraInfo = Camera2CameraInfo.from(camera.getCameraInfo());
+            SizeF sensorSize = cameraInfo.getCameraCharacteristic(
+                    CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
+            float[] focalLengths = cameraInfo.getCameraCharacteristic(
+                    CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
+            if (sensorSize == null || focalLengths == null || focalLengths.length == 0) {
+                return FocalLengthMapper.FALLBACK_NATIVE_EQUIVALENT_MM;
+            }
+            return FocalLengthMapper.nativeEquivalentFocalLength(
+                    sensorSize.getWidth(), sensorSize.getHeight(), focalLengths[0]);
+        } catch (RuntimeException | LinkageError error) {
+            Log.w(TAG, "Unable to read Camera2 focal metadata", error);
+            return FocalLengthMapper.FALLBACK_NATIVE_EQUIVALENT_MM;
+        }
+    }
+
     private void observeZoom(Camera camera) {
         if (zoomStateLiveData != null) {
             zoomStateLiveData.removeObservers(this);
         }
-        zoomStepIndex = 0;
         zoomStateLiveData = camera.getCameraInfo().getZoomState();
         zoomState = zoomStateLiveData.getValue();
         currentZoomRatio = zoomState == null ? 1.0f : zoomState.getZoomRatio();
+        currentFocalLengthMm = FocalLengthMapper.effectiveFocalLengthMm(
+                nativeEquivalentFocalMm, currentZoomRatio);
         zoomStateLiveData.observe(this, state -> {
             zoomState = state;
             if (state != null) {
@@ -1108,16 +1144,91 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private static boolean isZoomSupported(ZoomState state) {
-        return state != null && state.getMaxZoomRatio() > state.getMinZoomRatio() + 0.01f;
+        return state != null && state.getMaxZoomRatio() > state.getMinZoomRatio() + 0.05f;
     }
 
     private boolean isStaleZoomRequest(CameraControl control, int requestId) {
         return isDestroyed() || cameraControl != control || requestId != zoomRequestGeneration;
     }
 
+    private void applyFocalForCurrentMode() {
+        if (liveMode) {
+            manualFocalOverride = false;
+            applyFocalLength(chamberManager.getCurrentStyle().getNativeFocalLengthMm(), false);
+        } else {
+            applyBlindNeutralFocal();
+        }
+    }
+
+    private void applyBlindNeutralFocal() {
+        manualFocalOverride = false;
+        applyFocalLength(BLIND_NEUTRAL_FOCAL_MM, false);
+    }
+
+    private void applyFocalLength(int targetFocalMm, boolean manualOverride) {
+        final CameraControl control = cameraControl;
+        final ZoomState state = currentZoomState();
+        if (control == null || !isZoomSupported(state)) {
+            manualFocalOverride = false;
+            currentZoomRatio = state == null ? 1.0f : state.getZoomRatio();
+            currentFocalLengthMm = FocalLengthMapper.effectiveFocalLengthMm(
+                    nativeEquivalentFocalMm, currentZoomRatio);
+            updateZoomUi();
+            return;
+        }
+        float minZoom = state.getMinZoomRatio();
+        float maxZoom = state.getMaxZoomRatio();
+        float targetRatio = FocalLengthMapper.zoomRatioForFocalLength(
+                targetFocalMm, nativeEquivalentFocalMm, minZoom, maxZoom);
+        int targetFocal = FocalLengthMapper.effectiveFocalLengthMm(
+                nativeEquivalentFocalMm, targetRatio);
+        float previousRatio = state.getZoomRatio();
+        int previousFocal = currentFocalLengthMm;
+        boolean previousManual = manualFocalOverride;
+
+        currentZoomRatio = targetRatio;
+        currentFocalLengthMm = targetFocal;
+        manualFocalOverride = manualOverride;
+        if (Math.abs(targetRatio - previousRatio) < 0.001f) {
+            currentZoomRatio = previousRatio;
+            updateZoomUi();
+            return;
+        }
+        final int requestId = ++zoomRequestGeneration;
+        try {
+            ListenableFuture<Void> zoomFuture = control.setZoomRatio(targetRatio);
+            updateZoomUi();
+            zoomFuture.addListener(() -> {
+                try {
+                    zoomFuture.get();
+                    if (isStaleZoomRequest(control, requestId)) {
+                        return;
+                    }
+                    currentZoomRatio = targetRatio;
+                    currentFocalLengthMm = targetFocal;
+                    manualFocalOverride = manualOverride;
+                    updateZoomUi();
+                    if (soundHelper != null) {
+                        soundHelper.playLensWhir();
+                    }
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                    onZoomRequestFailed(control, requestId, targetRatio, previousRatio,
+                            previousFocal, previousManual, error);
+                } catch (ExecutionException | CancellationException error) {
+                    onZoomRequestFailed(control, requestId, targetRatio, previousRatio,
+                            previousFocal, previousManual, error);
+                }
+            }, ContextCompat.getMainExecutor(this));
+        } catch (RuntimeException error) {
+            onZoomRequestFailed(control, requestId, targetRatio, previousRatio,
+                    previousFocal, previousManual, error);
+        }
+    }
+
     private void onZoomRequestFailed(
             CameraControl control, int requestId, float requestedRatio, float previousRatio,
-            Exception error) {
+            int previousFocal, boolean previousManual, Exception error) {
         if (isStaleZoomRequest(control, requestId)) {
             return;
         }
@@ -1125,9 +1236,11 @@ public class MainActivity extends AppCompatActivity {
         float reportedRatio = state == null ? previousRatio : state.getZoomRatio();
         // CameraX updates ZoomState optimistically, so a failed future can leave it at the
         // requested target. In that case restore the actual ratio held before the request.
-        currentZoomRatio = Math.abs(reportedRatio - requestedRatio) < 0.001f
-                ? previousRatio
-                : reportedRatio;
+        boolean rollback = Math.abs(reportedRatio - requestedRatio) < 0.001f;
+        currentZoomRatio = rollback ? previousRatio : reportedRatio;
+        currentFocalLengthMm = rollback ? previousFocal
+                : FocalLengthMapper.effectiveFocalLengthMm(nativeEquivalentFocalMm, currentZoomRatio);
+        manualFocalOverride = previousManual;
         updateZoomUi();
         Log.w(TAG, "Unable to set zoom ratio", error);
         Toast.makeText(this, R.string.zoom_unavailable, Toast.LENGTH_SHORT).show();
@@ -1140,39 +1253,29 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, R.string.zoom_unavailable, Toast.LENGTH_SHORT).show();
             return;
         }
-        zoomStepIndex = (zoomStepIndex + 1) % ZOOM_RATIOS.length;
-        float nominal = ZOOM_RATIOS[zoomStepIndex];
-        final float previousRatio = state.getZoomRatio();
-        final float target = Math.max(state.getMinZoomRatio(), Math.min(state.getMaxZoomRatio(), nominal));
-        if (Math.abs(target - previousRatio) < 0.001f) {
-            currentZoomRatio = previousRatio;
-            updateZoomUi();
+        int baseFocalMm = liveMode
+                ? chamberManager.getCurrentStyle().getNativeFocalLengthMm()
+                : BLIND_NEUTRAL_FOCAL_MM;
+        int[] options = FocalLengthMapper.buildManualFocalCycle(
+                baseFocalMm, nativeEquivalentFocalMm,
+                state.getMinZoomRatio(), state.getMaxZoomRatio());
+        if (options.length == 0) {
+            Toast.makeText(this, R.string.zoom_unavailable, Toast.LENGTH_SHORT).show();
             return;
         }
-        final int requestId = ++zoomRequestGeneration;
-        try {
-            ListenableFuture<Void> zoomFuture = control.setZoomRatio(target);
-            currentZoomRatio = target;
-            updateZoomUi();
-            zoomFuture.addListener(() -> {
-                try {
-                    zoomFuture.get();
-                    if (isStaleZoomRequest(control, requestId)) {
-                        return;
-                    }
-                    currentZoomRatio = target;
-                    updateZoomUi();
-                    soundHelper.playLensWhir();
-                } catch (InterruptedException error) {
-                    Thread.currentThread().interrupt();
-                    onZoomRequestFailed(control, requestId, target, previousRatio, error);
-                } catch (ExecutionException | CancellationException error) {
-                    onZoomRequestFailed(control, requestId, target, previousRatio, error);
-                }
-            }, ContextCompat.getMainExecutor(this));
-        } catch (RuntimeException error) {
-            onZoomRequestFailed(control, requestId, target, previousRatio, error);
+        int nextFocal = options[0];
+        for (int i = 0; i < options.length; i++) {
+            if (options[i] == currentFocalLengthMm) {
+                nextFocal = options[(i + 1) % options.length];
+                break;
+            }
         }
+        boolean manual = liveMode && nextFocal != baseFocalMm;
+        applyFocalLength(nextFocal, manual);
+    }
+
+    private String formatFocalHud(int focalMm, boolean overridden) {
+        return focalMm + "MM" + (overridden ? "*" : "");
     }
 
     private void updateFrameHud() {
@@ -1209,10 +1312,21 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void updateZoomUi() {
-        hudZoom.setText(getString(R.string.hud_zoom_format, currentZoomRatio));
-        boolean available = cameraControl != null && isZoomSupported(currentZoomState());
-        // Keep the control clickable so an unsupported lens can explain itself with a toast.
-        hudZoom.setAlpha(available ? 1f : 0.35f);
+        boolean available = cameraBound && cameraControl != null
+                && isZoomSupported(currentZoomState());
+        if (!available) {
+            hudZoom.setText(formatFocalHud(
+                    Math.round(FocalLengthMapper.FALLBACK_NATIVE_EQUIVALENT_MM), false));
+            hudZoom.setAlpha(0.35f);
+            return;
+        }
+        int nativeCameraFocal = liveMode
+                ? chamberManager.getCurrentStyle().getNativeFocalLengthMm()
+                : BLIND_NEUTRAL_FOCAL_MM;
+        boolean overridden = liveMode && manualFocalOverride
+                && currentFocalLengthMm != nativeCameraFocal;
+        hudZoom.setText(formatFocalHud(currentFocalLengthMm, overridden));
+        hudZoom.setAlpha(1f);
     }
 
     @SuppressWarnings("deprecation")
@@ -1344,7 +1458,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private int currentScreenFlashTint() {
-        return DEFAULT_SCREEN_FLASH_TINT;
+        return chamberManager.getCurrentStyle().getScreenFlashTint();
     }
 
     private float currentWindowBrightness() {
@@ -1502,6 +1616,7 @@ public class MainActivity extends AppCompatActivity {
         final boolean intoRoll = rollMode;
         final long captureTimeMillis = System.currentTimeMillis();
         final ResolutionPreset capturePreset = resolutionPreset;
+        final int capturedFocalLengthMm = currentFocalLengthMm;
         if (intoRoll) {
             hideStyleBadgeImmediately();
         }
@@ -1532,7 +1647,7 @@ public class MainActivity extends AppCompatActivity {
                     @Override
                     public void onCaptureSuccess(@NonNull ImageProxy image) {
                         processLiveDoubleSecond(image, firstSnapshot, sessionToken, mirror, intoRoll,
-                                captureTimeMillis, capturePreset, chamberIndex);
+                                captureTimeMillis, capturePreset, chamberIndex, capturedFocalLengthMm);
                     }
 
                     @Override
@@ -1593,7 +1708,8 @@ public class MainActivity extends AppCompatActivity {
                 capture.takePicture(processingExecutor, new ImageCapture.OnImageCapturedCallback() {
                     @Override
                     public void onCaptureSuccess(@NonNull ImageProxy image) {
-                        processBlindBurstFirst(image, mirror, intoRoll, captureTimeMillis, capturePreset);
+                        processBlindBurstFirst(image, mirror, intoRoll, captureTimeMillis,
+                                capturePreset, capturedFocalLengthMm);
                     }
 
                     @Override
@@ -1623,7 +1739,7 @@ public class MainActivity extends AppCompatActivity {
                 @Override
                 public void onCaptureSuccess(@NonNull ImageProxy image) {
                     processCapturedImage(image, capturedStyle, mirror, intoRoll, captureTimeMillis,
-                            capturePreset);
+                            capturePreset, capturedFocalLengthMm);
                 }
 
                 @Override
@@ -1742,7 +1858,7 @@ public class MainActivity extends AppCompatActivity {
     private void processLiveDoubleSecond(ImageProxy image, Bitmap firstSnapshot, int sessionToken,
                                          boolean mirrorHorizontally, boolean intoRoll,
                                          long captureTimeMillis, ResolutionPreset capturePreset,
-                                         int chamberIndex) {
+                                         int chamberIndex, int focalLengthMm) {
         Bitmap secondRaw = null;
         Bitmap processed = null;
         Bitmap nextThumbnail = null;
@@ -1764,8 +1880,8 @@ public class MainActivity extends AppCompatActivity {
                     runOnUiThread(this::finishAbortedLiveDoubleCapture);
                     return;
                 }
-                nextThumbnail = saveProcessedBitmap(processed, FilmStyle.DOUBLE_EXPOSURE,
-                        intoRoll, captureTimeMillis);
+                nextThumbnail = saveProcessedBitmap(processed, FilmStyle.HOLGA_2X,
+                        intoRoll, captureTimeMillis, focalLengthMm);
             } catch (IOException error) {
                 Log.e(TAG, "Unable to save double exposure", error);
                 postCaptureError(R.string.save_failed);
@@ -1796,7 +1912,8 @@ public class MainActivity extends AppCompatActivity {
      * thread, which waits ~380 ms before firing the second shutter while isCapturing stays locked.
      */
     private void processBlindBurstFirst(ImageProxy image, boolean mirrorHorizontally, boolean intoRoll,
-                                        long captureTimeMillis, ResolutionPreset capturePreset) {
+                                        long captureTimeMillis, ResolutionPreset capturePreset,
+                                        int focalLengthMm) {
         final Bitmap firstRaw;
         try {
             firstRaw = decodeNormalizedExposure(image, mirrorHorizontally, capturePreset);
@@ -1806,11 +1923,12 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         runOnUiThread(() -> armBlindSecondBurst(firstRaw, mirrorHorizontally, intoRoll,
-                captureTimeMillis, capturePreset));
+                captureTimeMillis, capturePreset, focalLengthMm));
     }
 
     private void armBlindSecondBurst(Bitmap firstRaw, boolean mirrorHorizontally, boolean intoRoll,
-                                     long captureTimeMillis, ResolutionPreset capturePreset) {
+                                     long captureTimeMillis, ResolutionPreset capturePreset,
+                                     int focalLengthMm) {
         if (isDestroyed() || !isCapturing) {
             recycleBitmap(firstRaw);
             return;
@@ -1840,7 +1958,7 @@ public class MainActivity extends AppCompatActivity {
                     @Override
                     public void onCaptureSuccess(@NonNull ImageProxy image) {
                         processBlindBurstSecond(image, ownedFirstRaw, mirrorHorizontally, intoRoll,
-                                captureTimeMillis, capturePreset);
+                                captureTimeMillis, capturePreset, focalLengthMm);
                     }
 
                     @Override
@@ -1862,7 +1980,8 @@ public class MainActivity extends AppCompatActivity {
 
     private void processBlindBurstSecond(ImageProxy image, Bitmap firstRaw,
                                          boolean mirrorHorizontally, boolean intoRoll,
-                                         long captureTimeMillis, ResolutionPreset capturePreset) {
+                                         long captureTimeMillis, ResolutionPreset capturePreset,
+                                         int focalLengthMm) {
         Bitmap secondRaw = null;
         Bitmap processed = null;
         Bitmap nextThumbnail = null;
@@ -1876,8 +1995,8 @@ public class MainActivity extends AppCompatActivity {
             }
             try {
                 processed = filmProcessor.processDoubleExposure(firstRaw, secondRaw, true);
-                nextThumbnail = saveProcessedBitmap(processed, FilmStyle.DOUBLE_EXPOSURE,
-                        intoRoll, captureTimeMillis);
+                nextThumbnail = saveProcessedBitmap(processed, FilmStyle.HOLGA_2X,
+                        intoRoll, captureTimeMillis, focalLengthMm);
             } catch (IOException error) {
                 Log.e(TAG, "Unable to save BLIND double-burst photo", error);
                 postCaptureError(R.string.save_failed);
@@ -1893,7 +2012,7 @@ public class MainActivity extends AppCompatActivity {
             } else {
                 final Bitmap thumbnail = nextThumbnail;
                 nextThumbnail = null;
-                runOnUiThread(() -> onPhotoSaved(thumbnail, FilmStyle.DOUBLE_EXPOSURE));
+                runOnUiThread(() -> onPhotoSaved(thumbnail, FilmStyle.HOLGA_2X));
             }
         } finally {
             recycleBitmap(nextThumbnail);
@@ -1904,13 +2023,14 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private Bitmap saveProcessedBitmap(Bitmap processed, FilmStyle style, boolean intoRoll,
-                                       long captureTimeMillis) throws IOException {
+                                       long captureTimeMillis, int focalLengthMm) throws IOException {
         if (intoRoll) {
-            rollStore.saveFrame(processed, style.name(), captureTimeMillis);
+            rollStore.saveFrame(processed, style.name(), captureTimeMillis,
+                    style.getExifCameraModel(), focalLengthMm);
             return null;
         }
-        MediaStoreSaver.saveTagged(
-                getApplicationContext(), processed, style.name(), captureTimeMillis);
+        MediaStoreSaver.saveTagged(getApplicationContext(), processed, style.name(),
+                captureTimeMillis, style.getExifCameraModel(), focalLengthMm);
         return createThumbnail(processed);
     }
 
@@ -1920,7 +2040,7 @@ public class MainActivity extends AppCompatActivity {
      */
     private void processCapturedImage(ImageProxy image, FilmStyle style, boolean mirrorHorizontally,
                                       boolean intoRoll, long captureTimeMillis,
-                                      ResolutionPreset capturePreset) {
+                                      ResolutionPreset capturePreset, int focalLengthMm) {
         int rotationDegrees;
         Bitmap source = null;
         try {
@@ -1944,12 +2064,13 @@ public class MainActivity extends AppCompatActivity {
             processed = filmProcessor.process(
                     source, rotationDegrees, mirrorHorizontally, style, capturePreset);
             if (intoRoll) {
-                rollStore.saveFrame(processed, style.name(), captureTimeMillis);
+                rollStore.saveFrame(processed, style.name(), captureTimeMillis,
+                        style.getExifCameraModel(), focalLengthMm);
                 final int updatedCount = rollStore.count();
                 runOnUiThread(() -> onRollFrameSaved(updatedCount));
             } else {
-                MediaStoreSaver.saveTagged(
-                        getApplicationContext(), processed, style.name(), captureTimeMillis);
+                MediaStoreSaver.saveTagged(getApplicationContext(), processed, style.name(),
+                        captureTimeMillis, style.getExifCameraModel(), focalLengthMm);
                 nextThumbnail = createThumbnail(processed);
                 final Bitmap thumbnail = nextThumbnail;
                 nextThumbnail = null;
@@ -2063,7 +2184,7 @@ public class MainActivity extends AppCompatActivity {
             recycleBitmap(newThumbnail);
             return;
         }
-        applyPhotoSavedState(newThumbnail, FilmStyle.DOUBLE_EXPOSURE);
+        applyPhotoSavedState(newThumbnail, FilmStyle.HOLGA_2X);
         completeLiveDoubleExposure(chamberIndex);
         updateShutterEnabled();
     }

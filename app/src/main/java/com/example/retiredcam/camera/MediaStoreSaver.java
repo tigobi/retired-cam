@@ -37,7 +37,8 @@ public final class MediaStoreSaver {
      */
     public static Uri save(Context context, Bitmap bitmap) throws IOException {
         Objects.requireNonNull(context, "context");
-        return save(context.getContentResolver(), bitmap, System.currentTimeMillis(), null);
+        return save(context.getContentResolver(), bitmap, System.currentTimeMillis(), null,
+                EXIF_MODEL, 0);
     }
 
     /**
@@ -49,11 +50,23 @@ public final class MediaStoreSaver {
 
     public static Uri saveTagged(Context context, Bitmap bitmap, String styleTag, long timestampMillis)
             throws IOException {
-        Objects.requireNonNull(context, "context");
-        return save(context.getContentResolver(), bitmap, timestampMillis, styleTag);
+        return saveTagged(context, bitmap, styleTag, timestampMillis, EXIF_MODEL, 0);
     }
 
-    public static Uri save(ContentResolver resolver, Bitmap bitmap, long timestampMillis, String styleTag)
+    public static Uri saveTagged(Context context, Bitmap bitmap, String styleTag, long timestampMillis,
+                                 String exifModel, int focalLength35mm) throws IOException {
+        Objects.requireNonNull(context, "context");
+        return save(context.getContentResolver(), bitmap, timestampMillis, styleTag,
+                exifModel, focalLength35mm);
+    }
+
+    public static Uri save(ContentResolver resolver, Bitmap bitmap, long timestampMillis,
+                           String styleTag) throws IOException {
+        return save(resolver, bitmap, timestampMillis, styleTag, EXIF_MODEL, 0);
+    }
+
+    public static Uri save(ContentResolver resolver, Bitmap bitmap, long timestampMillis,
+                           String styleTag, String exifModel, int focalLength35mm)
             throws IOException {
         Objects.requireNonNull(resolver, "resolver");
         Objects.requireNonNull(bitmap, "bitmap");
@@ -90,7 +103,7 @@ public final class MediaStoreSaver {
             }
 
             if (styleTag != null && !styleTag.isEmpty()) {
-                writePhotoExif(resolver, uri, captureDate, styleTag);
+                writePhotoExif(resolver, uri, captureDate, styleTag, exifModel, focalLength35mm);
             }
 
             ContentValues publish = new ContentValues();
@@ -111,7 +124,8 @@ public final class MediaStoreSaver {
         }
     }
 
-    private static void writePhotoExif(ContentResolver resolver, Uri uri, Date captureDate, String styleTag)
+    private static void writePhotoExif(ContentResolver resolver, Uri uri, Date captureDate,
+                                       String styleTag, String exifModel, int focalLength35mm)
             throws IOException {
         try (ParcelFileDescriptor descriptor = resolver.openFileDescriptor(uri, "rw")) {
             if (descriptor == null) {
@@ -119,8 +133,13 @@ public final class MediaStoreSaver {
             }
             ExifInterface exif = new ExifInterface(descriptor.getFileDescriptor());
             exif.setAttribute(ExifInterface.TAG_MAKE, EXIF_MAKE);
-            exif.setAttribute(ExifInterface.TAG_MODEL, EXIF_MODEL);
+            exif.setAttribute(ExifInterface.TAG_MODEL,
+                    exifModel == null || exifModel.isEmpty() ? EXIF_MODEL : exifModel);
             exif.setAttribute(ExifInterface.TAG_USER_COMMENT, styleTag);
+            if (focalLength35mm > 0) {
+                exif.setAttribute(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM,
+                        Integer.toString(focalLength35mm));
+            }
             exif.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL,
                     new SimpleDateFormat(EXIF_DATE_PATTERN, Locale.US).format(captureDate));
             exif.saveAttributes();

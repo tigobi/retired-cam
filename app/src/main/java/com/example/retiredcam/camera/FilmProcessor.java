@@ -72,7 +72,7 @@ public final class FilmProcessor {
     /**
      * Runs the single-frame pipeline: orientation, front-camera mirroring, 3:4/4:3 center crop,
      * scaling to the selected preset and the selected effect. The source bitmap remains owned by
-     * the caller; the returned bitmap is a new mutable bitmap. DOUBLE_EXPOSURE shots use
+     * the caller; the returned bitmap is a new mutable bitmap. HOLGA_2X shots use
      * {@link #processDoubleExposure(Bitmap, Bitmap, boolean)} with two in-memory raw exposures.
      */
     public Bitmap process(Bitmap source, int rotationDegrees, boolean mirrorHorizontally,
@@ -85,7 +85,7 @@ public final class FilmProcessor {
         boolean successful = false;
         try {
             raw = normalizeRaw(source, rotationDegrees, mirrorHorizontally, preset);
-            if (style == FilmStyle.DOUBLE_EXPOSURE) {
+            if (style.isDoubleExposure()) {
                 // Single-source fallback never reads another frame; it still uses two fresh passes
                 // of the same in-memory raw data so no previous session can leak into the result.
                 result = renderDoubleExposure(raw, raw, false);
@@ -186,140 +186,24 @@ public final class FilmProcessor {
 
     private Bitmap applyStyle(Bitmap raw, FilmStyle style) {
         switch (style) {
+            case GR_IIIX:
+                return renderGrIiiX(raw);
+            case CONTAX_T2:
+                return renderContaxT2(raw);
+            case MJU_II:
+                return renderMjuII(raw);
+            case CINE_800T:
+                return renderCine800T(raw);
             case CCD_2005:
                 return renderCcd2005(raw);
-            case WARM_FILM:
-                return renderWarmFilm(raw);
-            case COLD_NIGHT:
-                return renderColdNight(raw);
-            case HARD_BW:
-                return renderHardBw(raw);
-            case LOMO_CROSS:
-                return renderLomoCross(raw);
-            case DOUBLE_EXPOSURE:
+            case HOLGA_2X:
                 return renderDoubleExposure(raw, raw, false);
             default:
                 throw new IllegalArgumentException("Unsupported style: " + style);
         }
     }
 
-    private Bitmap renderCcd2005(Bitmap raw) {
-        int width = raw.getWidth();
-        int height = raw.getHeight();
-        int[] src = pixels(raw);
-        int[] dst = new int[src.length];
-        int seed = random.nextInt();
-        float scale = resolutionScale(width, height);
-        float grainBoost = grainStrength(scale);
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                int index = y * width + x;
-                int color = src[index];
-                float r = channel(color, 16) * 0.88f;
-                float g = channel(color, 8) * 1.02f;
-                float b = channel(color, 0) * 1.08f;
-
-                float luma = luma(r, g, b);
-                float shadows = 1f - luma;
-                r += 0.015f * shadows;
-                g += 0.035f * shadows;
-                b += 0.055f * shadows;
-
-                // Punchy digital-camera contrast around mid-gray.
-                r = contrast(r, 0.50f, 1.23f);
-                g = contrast(g, 0.50f, 1.23f);
-                b = contrast(b, 0.50f, 1.23f);
-
-                float n = scaledNoise(x, y, seed, scale) * 0.022f * grainBoost;
-                r += n;
-                g += n * 0.95f;
-                b += n * 1.05f;
-                dst[index] = argb(color, r, g, b);
-            }
-        }
-        Bitmap output = bitmapFromPixels(dst, width, height);
-        drawDateStamp(output);
-        return output;
-    }
-
-    private Bitmap renderWarmFilm(Bitmap raw) {
-        int width = raw.getWidth();
-        int height = raw.getHeight();
-        int[] src = pixels(raw);
-        int[] dst = new int[src.length];
-        int seed = random.nextInt();
-        float scale = resolutionScale(width, height);
-        float grainBoost = grainStrength(scale);
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                int index = y * width + x;
-                int color = src[index];
-                // Golden white balance plus lifted, slightly warm blacks.
-                float r = 0.055f + channel(color, 16) * 1.00f;
-                float g = 0.050f + channel(color, 8) * 0.94f;
-                float b = 0.045f + channel(color, 0) * 0.80f;
-
-                r = mix(r, smoothstep(0f, 1f, r), 0.12f);
-                g = mix(g, smoothstep(0f, 1f, g), 0.12f);
-                b = mix(b, smoothstep(0f, 1f, b), 0.12f);
-
-                float grain = scaledNoise(x, y, seed, scale) * 0.036f * grainBoost;
-                r += grain;
-                g += grain;
-                b += grain;
-
-                float vignette = vignetteMultiplier(x, y, width, height, 0.11f, 0.40f, scale);
-                dst[index] = argb(color, r * vignette, g * vignette, b * vignette);
-            }
-        }
-        return bitmapFromPixels(dst, width, height);
-    }
-
-    private Bitmap renderColdNight(Bitmap raw) {
-        int width = raw.getWidth();
-        int height = raw.getHeight();
-        int[] src = pixels(raw);
-        int[] dst = new int[src.length];
-        int seed = random.nextInt();
-        float scale = resolutionScale(width, height);
-        float grainBoost = grainStrength(scale);
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                int index = y * width + x;
-                int color = src[index];
-                float r = channel(color, 16) * 0.90f;
-                float g = channel(color, 8) * 0.99f;
-                float b = channel(color, 0) * 1.08f;
-
-                float luma = luma(r, g, b);
-                float shadow = 1f - smoothstep(0.04f, 0.56f, luma);
-                r -= 0.040f * shadow;
-                g += 0.100f * shadow;
-                b += 0.135f * shadow;
-
-                r = contrast(r, 0.46f, 1.16f);
-                g = contrast(g, 0.46f, 1.16f);
-                b = contrast(b, 0.46f, 1.16f);
-
-                // Warm reddish halation only where luminance approaches clipping.
-                float glow = smoothstep(0.62f, 0.96f, luma);
-                r += 0.23f * glow;
-                g += 0.060f * glow;
-                b += 0.015f * glow;
-
-                float grain = scaledNoise(x, y, seed, scale) * 0.018f * grainBoost;
-                r += grain;
-                g += grain;
-                b += grain;
-
-                float vignette = vignetteMultiplier(x, y, width, height, 0.23f, 0.30f, scale);
-                dst[index] = argb(color, r * vignette, g * vignette, b * vignette);
-            }
-        }
-        return bitmapFromPixels(dst, width, height);
-    }
-
-    private Bitmap renderHardBw(Bitmap raw) {
+    private Bitmap renderGrIiiX(Bitmap raw) {
         int width = raw.getWidth();
         int height = raw.getHeight();
         int[] src = pixels(raw);
@@ -332,14 +216,14 @@ public final class FilmProcessor {
                 int index = y * width + x;
                 int color = src[index];
                 float value = luma(channel(color, 16), channel(color, 8), channel(color, 0));
-                value = contrast(value, 0.48f, 1.56f);
-                value = mix(value, smoothstep(0f, 1f, value), 0.58f);
+                value = contrast(value, 0.46f, 1.70f);
+                value = mix(clamp01(value), smoothstep(0.02f, 0.98f, clamp01(value)), 0.35f);
+                value -= 0.045f * (1f - smoothstep(0f, 0.34f, clamp01(value)));
 
-                float grain = scaledNoise(x, y, seed, scale) * 0.11f * grainBoost
+                float grain = scaledNoise(x, y, seed, scale) * 0.060f * grainBoost
                         * (0.55f + 0.45f * (1f - clamp01(value)));
                 value = clamp01(value + grain);
-                float vignette = vignetteMultiplier(x, y, width, height, 0.32f, 0.28f, scale);
-                value *= vignette;
+                value *= vignetteMultiplier(x, y, width, height, 0.18f, 0.34f, scale);
 
                 int gray = toByte(value);
                 dst[index] = (color & 0xFF000000) | (gray << 16) | (gray << 8) | gray;
@@ -348,7 +232,40 @@ public final class FilmProcessor {
         return bitmapFromPixels(dst, width, height);
     }
 
-    private Bitmap renderLomoCross(Bitmap raw) {
+    private Bitmap renderContaxT2(Bitmap raw) {
+        int width = raw.getWidth();
+        int height = raw.getHeight();
+        int[] src = pixels(raw);
+        int[] dst = new int[src.length];
+        int seed = random.nextInt();
+        float scale = resolutionScale(width, height);
+        float grainBoost = grainStrength(scale);
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int index = y * width + x;
+                int color = src[index];
+                // Golden highlights with +12/255 lifted, creamy shadows.
+                float r = 0.047f + channel(color, 16) * 1.00f;
+                float g = 0.045f + channel(color, 8) * 0.94f;
+                float b = 0.038f + channel(color, 0) * 0.82f;
+
+                r = mix(r, smoothstep(0f, 1f, clamp01(r)), 0.10f);
+                g = mix(g, smoothstep(0f, 1f, clamp01(g)), 0.10f);
+                b = mix(b, smoothstep(0f, 1f, clamp01(b)), 0.10f);
+
+                float grain = scaledNoise(x, y, seed, scale) * 0.034f * grainBoost;
+                r += grain;
+                g += grain;
+                b += grain;
+
+                float vignette = vignetteMultiplier(x, y, width, height, 0.12f, 0.40f, scale);
+                dst[index] = argb(color, r * vignette, g * vignette, b * vignette);
+            }
+        }
+        return bitmapFromPixels(dst, width, height);
+    }
+
+    private Bitmap renderMjuII(Bitmap raw) {
         int width = raw.getWidth();
         int height = raw.getHeight();
         int[] src = pixels(raw);
@@ -363,34 +280,237 @@ public final class FilmProcessor {
                 float r = channel(color, 16);
                 float g = channel(color, 8);
                 float b = channel(color, 0);
-
-                // Cross-processed saturation boost around luminance.
                 float luma = luma(r, g, b);
-                float saturation = 1.40f;
-                r = luma + (r - luma) * saturation;
-                g = luma + (g - luma) * saturation;
-                b = luma + (b - luma) * saturation;
 
-                float shadow = (float) Math.pow(clamp01(1f - luma), 1.6f);
-                float highlight = (float) Math.pow(clamp01(luma), 1.5f);
-                r += -0.025f * shadow + 0.155f * highlight;
-                g += 0.115f * shadow - 0.055f * highlight;
-                b += -0.015f * shadow + 0.075f * highlight;
+                // Consumer-90s cool-green shadows with a faint warm-magenta midtone lift.
+                float shadow = 1f - smoothstep(0.03f, 0.55f, luma);
+                r += 0.025f * shadow;
+                g += 0.085f * shadow;
+                b += 0.065f * shadow;
 
-                r = contrast(r, 0.46f, 1.22f);
-                g = contrast(g, 0.46f, 1.22f);
-                b = contrast(b, 0.46f, 1.24f);
+                float mid = clamp01(1f - Math.abs(luma - 0.46f) * 2.2f);
+                r += 0.045f * mid;
+                g += 0.012f * mid;
+                b += 0.032f * mid;
+
+                r = contrast(r, 0.48f, 1.22f);
+                g = contrast(g, 0.48f, 1.22f);
+                b = contrast(b, 0.48f, 1.22f);
+
+                float grain = scaledNoise(x, y, seed, scale) * 0.040f * grainBoost;
+                r += grain;
+                g += grain;
+                b += grain;
+
+                float vignette = vignetteMultiplier(x, y, width, height, 0.24f, 0.28f, scale);
+                dst[index] = argb(color, r * vignette, g * vignette, b * vignette);
+            }
+        }
+        Bitmap output = bitmapFromPixels(dst, width, height);
+        drawDateStamp(output, FilmStyle.DateStampStyle.QUARTZ);
+        return output;
+    }
+
+    private Bitmap renderCine800T(Bitmap raw) {
+        int width = raw.getWidth();
+        int height = raw.getHeight();
+        int[] src = pixels(raw);
+        int[] dst = new int[src.length];
+        int seed = random.nextInt();
+        float scale = resolutionScale(width, height);
+        float grainBoost = grainStrength(scale);
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int index = y * width + x;
+                int color = src[index];
+                float r = channel(color, 16) * 0.94f;
+                float g = channel(color, 8) * 0.99f;
+                float b = channel(color, 0) * 1.03f;
+                float luma = luma(r, g, b);
+
+                float shadow = 1f - smoothstep(0.04f, 0.58f, luma);
+                r -= 0.060f * shadow;
+                g += 0.100f * shadow;
+                b += 0.145f * shadow;
+
+                float highlight = smoothstep(0.48f, 0.96f, luma);
+                r += 0.170f * highlight;
+                g += 0.060f * highlight;
+                b -= 0.030f * highlight;
+
+                r = contrast(r, 0.46f, 1.15f);
+                g = contrast(g, 0.46f, 1.15f);
+                b = contrast(b, 0.46f, 1.15f);
+
+                float grain = scaledNoise(x, y, seed, scale) * 0.020f * grainBoost;
+                r += grain;
+                g += grain;
+                b += grain;
+
+                float vignette = vignetteMultiplier(x, y, width, height, 0.20f, 0.30f, scale);
+                dst[index] = argb(color, r * vignette, g * vignette, b * vignette);
+            }
+        }
+        Bitmap output = bitmapFromPixels(dst, width, height);
+        applyRedHalation(output);
+        return output;
+    }
+
+    private Bitmap renderCcd2005(Bitmap raw) {
+        int width = raw.getWidth();
+        int height = raw.getHeight();
+        int[] src = pixels(raw);
+        int[] dst = new int[src.length];
+        int seed = random.nextInt();
+        float scale = resolutionScale(width, height);
+        float grainBoost = grainStrength(scale);
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int index = y * width + x;
+                int color = src[index];
+                float r = channel(color, 16);
+                float g = channel(color, 8);
+                float b = channel(color, 0);
+                float luma = luma(r, g, b);
+
+                // Early-2000s digicam punch: saturated cyan-blues and eager reds.
+                r = luma + (r - luma) * 1.38f;
+                g = luma + (g - luma) * 1.22f;
+                b = luma + (b - luma) * 1.32f;
+                float shadow = 1f - smoothstep(0.04f, 0.55f, luma);
+                r -= 0.025f * shadow;
+                g += 0.035f * shadow;
+                b += 0.060f * shadow;
+
+                float highlight = smoothstep(0.80f, 1f, luma);
+                r += 0.080f * highlight;
+                g += 0.090f * highlight;
+                b += 0.110f * highlight;
+
+                r = contrast(r, 0.50f, 1.22f);
+                g = contrast(g, 0.50f, 1.22f);
+                b = contrast(b, 0.50f, 1.22f);
+
+                // Independent R/G/B chroma noise instead of monochrome film grain.
+                r += scaledNoise(x, y, seed, scale) * 0.022f * grainBoost;
+                g += scaledNoise(x, y, seed + 101, scale) * 0.020f * grainBoost;
+                b += scaledNoise(x, y, seed + 202, scale) * 0.024f * grainBoost;
+
+                float vignette = vignetteMultiplier(x, y, width, height, 0.10f, 0.44f, scale);
+                dst[index] = argb(color, r * vignette, g * vignette, b * vignette);
+            }
+        }
+        Bitmap output = bitmapFromPixels(dst, width, height);
+        drawDateStamp(output, FilmStyle.DateStampStyle.DIGITAL);
+        return output;
+    }
+
+    private void applyRedHalation(Bitmap output) {
+        int width = output.getWidth();
+        int height = output.getHeight();
+        int smallWidth = Math.max(1, width / 8);
+        int smallHeight = Math.max(1, height / 8);
+        int[] src = pixels(output);
+        int[] smallPixels = new int[smallWidth * smallHeight];
+        boolean hasHighlights = false;
+        for (int sy = 0; sy < smallHeight; sy++) {
+            int yStart = sy * 8;
+            int yEnd = Math.min(height, yStart + 8);
+            for (int sx = 0; sx < smallWidth; sx++) {
+                int xStart = sx * 8;
+                int xEnd = Math.min(width, xStart + 8);
+                float glowSum = 0f;
+                int samples = Math.max(1, (xEnd - xStart) * (yEnd - yStart));
+                for (int y = yStart; y < yEnd; y++) {
+                    int row = y * width;
+                    for (int x = xStart; x < xEnd; x++) {
+                        int color = src[row + x];
+                        float luminance255 = 0.299f * ((color >> 16) & 0xFF)
+                                + 0.587f * ((color >> 8) & 0xFF)
+                                + 0.114f * (color & 0xFF);
+                        if (luminance255 > 220f) {
+                            glowSum += clamp01((luminance255 - 220f) / 35f);
+                        }
+                    }
+                }
+                float intensity = clamp01(glowSum / samples);
+                if (intensity > 0.001f) {
+                    hasHighlights = true;
+                    int r = toByte(intensity);
+                    int g = Math.round(59f * intensity);
+                    int b = Math.round(31f * intensity);
+                    smallPixels[sy * smallWidth + sx] =
+                            (0xFF << 24) | (r << 16) | (g << 8) | b;
+                }
+            }
+        }
+        if (!hasHighlights) {
+            return;
+        }
+        Bitmap small = Bitmap.createBitmap(smallWidth, smallHeight, Bitmap.Config.ARGB_8888);
+        Bitmap halo = null;
+        try {
+            small.setPixels(smallPixels, 0, smallWidth, 0, 0, smallWidth, smallHeight);
+            halo = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            Canvas haloCanvas = new Canvas(halo);
+            Paint upscale = new Paint(Paint.FILTER_BITMAP_FLAG);
+            haloCanvas.drawBitmap(small, null, new Rect(0, 0, width, height), upscale);
+
+            Paint blend = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            blend.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SCREEN));
+            blend.setAlpha(Math.round(0.45f * 255f));
+            new Canvas(output).drawBitmap(halo, 0f, 0f, blend);
+        } finally {
+            if (halo != null && !halo.isRecycled()) {
+                halo.recycle();
+            }
+            if (!small.isRecycled()) {
+                small.recycle();
+            }
+        }
+    }
+
+    private void applyHolgaGradeInPlace(Bitmap output) {
+        int width = output.getWidth();
+        int height = output.getHeight();
+        int[] src = pixels(output);
+        int[] dst = new int[src.length];
+        int seed = random.nextInt();
+        float scale = resolutionScale(width, height);
+        float grainBoost = grainStrength(scale);
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int index = y * width + x;
+                int color = src[index];
+                float r = channel(color, 16);
+                float g = channel(color, 8);
+                float b = channel(color, 0);
+                float luma = luma(r, g, b);
+
+                r = luma + (r - luma) * 1.42f;
+                g = luma + (g - luma) * 1.34f;
+                b = luma + (b - luma) * 1.38f;
+
+                float shadow = (float) Math.pow(clamp01(1f - luma), 1.45f);
+                float highlight = (float) Math.pow(clamp01(luma), 1.35f);
+                r += -0.080f * shadow + 0.170f * highlight;
+                g += 0.115f * shadow + 0.100f * highlight;
+                b += 0.100f * shadow - 0.060f * highlight;
+
+                r = contrast(r, 0.45f, 1.18f);
+                g = contrast(g, 0.45f, 1.18f);
+                b = contrast(b, 0.45f, 1.18f);
 
                 float grain = scaledNoise(x, y, seed, scale) * 0.028f * grainBoost;
                 r += grain;
                 g += grain;
                 b += grain;
 
-                float vignette = vignetteMultiplier(x, y, width, height, 0.62f, 0.22f, scale);
+                float vignette = vignetteMultiplier(x, y, width, height, 0.48f, 0.20f, scale);
                 dst[index] = argb(color, r * vignette, g * vignette, b * vignette);
             }
         }
-        return bitmapFromPixels(dst, width, height);
+        output.setPixels(dst, 0, width, 0, 0, width, height);
     }
 
     private Bitmap renderDoubleExposure(Bitmap firstRaw, Bitmap secondRaw, boolean naturalShift) {
@@ -423,7 +543,8 @@ public final class FilmProcessor {
                 canvas.drawBitmap(secondRaw, 0f, 0f, screen);
             }
 
-            drawLightLeak(canvas, width, height);
+            applyHolgaGradeInPlace(output);
+            drawHolgaEdgeLeak(canvas, width, height);
             return output;
         } catch (RuntimeException error) {
             output.recycle();
@@ -431,44 +552,15 @@ public final class FilmProcessor {
         }
     }
 
-    private void drawLightLeak(Canvas canvas, int width, int height) {
-        int side = random.nextInt(4);
-        float span = 0.28f + random.nextFloat() * 0.13f;
-        float x0;
-        float y0;
-        float x1;
-        float y1;
-        switch (side) {
-            case 0: // left edge
-                x0 = 0f;
-                y0 = 0f;
-                x1 = width * span;
-                y1 = height * 0.20f;
-                break;
-            case 1: // right edge
-                x0 = width;
-                y0 = 0f;
-                x1 = width * (1f - span);
-                y1 = height * 0.20f;
-                break;
-            case 2: // top edge
-                x0 = 0f;
-                y0 = 0f;
-                x1 = width * 0.20f;
-                y1 = height * span;
-                break;
-            default: // bottom edge
-                x0 = 0f;
-                y0 = height;
-                x1 = width * 0.20f;
-                y1 = height * (1f - span);
-                break;
-        }
-
+    private void drawHolgaEdgeLeak(Canvas canvas, int width, int height) {
+        boolean fromLeft = random.nextBoolean();
+        float span = 0.18f + random.nextFloat() * 0.10f;
+        float edgeX = fromLeft ? 0f : width;
+        float innerX = fromLeft ? width * span : width * (1f - span);
         LinearGradient gradient = new LinearGradient(
-                x0, y0, x1, y1,
-                new int[]{0x99FF6A2E, 0x40FFAE58, 0x00FF8A3D},
-                new float[]{0f, 0.42f, 1f},
+                edgeX, 0f, innerX, 0f,
+                new int[]{0x59FF4D1A, 0x26FF9E2C, 0x00000000},
+                new float[]{0f, 0.45f, 1f},
                 Shader.TileMode.CLAMP);
         Paint leak = new Paint(Paint.ANTI_ALIAS_FLAG);
         leak.setShader(gradient);
@@ -476,16 +568,26 @@ public final class FilmProcessor {
         canvas.drawRect(0f, 0f, width, height, leak);
     }
 
-    private void drawDateStamp(Bitmap output) {
-        String date = new SimpleDateFormat("''yy MM dd", Locale.US).format(new Date());
+    private void drawDateStamp(Bitmap output, FilmStyle.DateStampStyle dateStampStyle) {
+        if (dateStampStyle == FilmStyle.DateStampStyle.NONE) {
+            return;
+        }
+        String pattern = dateStampStyle == FilmStyle.DateStampStyle.DIGITAL
+                ? "yyyy/MM/dd" : "''yy MM dd";
+        int color = dateStampStyle == FilmStyle.DateStampStyle.DIGITAL
+                ? 0xFFFFB020 : 0xFFFF7A1A;
+        int glowColor = dateStampStyle == FilmStyle.DateStampStyle.DIGITAL
+                ? 0xCCFFB020 : 0x99FF7A1A;
+        String date = new SimpleDateFormat(pattern, Locale.US).format(new Date());
         float scale = resolutionScale(output.getWidth(), output.getHeight());
         Canvas canvas = new Canvas(output);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        paint.setColor(0xFFFF6B00);
+        paint.setColor(color);
         paint.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
         paint.setTextSize(Math.max(16f * scale, output.getWidth() * 0.040f));
         paint.setTextAlign(Paint.Align.RIGHT);
-        paint.setShadowLayer(5f * scale, 0f, 0f, 0xCCFF6B00);
+        paint.setShadowLayer((dateStampStyle == FilmStyle.DateStampStyle.DIGITAL
+                ? 4f : 6f) * scale, 0f, 0f, glowColor);
 
         float paddingX = output.getWidth() * 0.035f;
         float paddingY = output.getHeight() * 0.032f;

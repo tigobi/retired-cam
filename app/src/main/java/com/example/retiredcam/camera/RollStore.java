@@ -9,6 +9,8 @@ import android.util.Log;
 
 import androidx.exifinterface.media.ExifInterface;
 
+import com.example.retiredcam.logic.FilmStyle;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -61,12 +63,26 @@ public final class RollStore {
                         continue;
                     }
                     String fileName = item.optString("file", "");
-                    String styleTag = item.optString("style", "");
+                    String rawStyleTag = item.optString("style", "");
                     long timestamp = item.optLong("timestamp", 0L);
                     File frameFile = new File(rollDir, fileName);
-                    if (!fileName.isEmpty() && !styleTag.isEmpty()
+                    if (!fileName.isEmpty() && !rawStyleTag.isEmpty()
                             && frameFile.isFile() && frameFile.length() > 0L) {
-                        frames.add(new RollFrame(fileName, styleTag, timestamp));
+                        FilmStyle mapped = FilmStyle.fromStoredName(rawStyleTag);
+                        String styleTag = mapped != null ? mapped.name() : rawStyleTag;
+                        String fallbackModel = mapped != null
+                                ? mapped.getExifCameraModel() : MediaStoreSaver.EXIF_MODEL;
+                        int fallbackFocal = mapped != null ? mapped.getNativeFocalLengthMm() : 0;
+                        String exifModel = item.optString("model", "");
+                        if (exifModel == null || exifModel.isEmpty()) {
+                            exifModel = fallbackModel;
+                        }
+                        int focalLength35mm = item.optInt("focal", 0);
+                        if (focalLength35mm <= 0) {
+                            focalLength35mm = fallbackFocal;
+                        }
+                        frames.add(new RollFrame(
+                                fileName, styleTag, timestamp, exifModel, focalLength35mm));
                     }
                 }
             }
@@ -87,6 +103,23 @@ public final class RollStore {
      */
     public synchronized RollFrame saveFrame(Bitmap processed, String styleTag, long timestampMillis)
             throws IOException {
+        FilmStyle mapped = FilmStyle.fromStoredName(styleTag);
+        String model = mapped != null ? mapped.getExifCameraModel() : MediaStoreSaver.EXIF_MODEL;
+        int focal = mapped != null ? mapped.getNativeFocalLengthMm() : 0;
+        return saveFrame(processed, styleTag, timestampMillis, model, focal);
+    }
+
+    public synchronized RollFrame saveFrame(Bitmap processed, String styleTag, long timestampMillis,
+                                            String exifModel, int focalLength35mm)
+            throws IOException {
+        FilmStyle mapped = FilmStyle.fromStoredName(styleTag);
+        String canonicalStyleTag = mapped != null ? mapped.name() : styleTag;
+        String canonicalModel = exifModel == null || exifModel.isEmpty()
+                ? (mapped != null ? mapped.getExifCameraModel() : MediaStoreSaver.EXIF_MODEL)
+                : exifModel;
+        int canonicalFocal = focalLength35mm > 0
+                ? focalLength35mm
+                : (mapped != null ? mapped.getNativeFocalLengthMm() : 0);
         ensureRollDirectory();
         List<RollFrame> frames = loadFrames();
         if (frames.size() >= ROLL_CAPACITY) {
@@ -107,8 +140,12 @@ public final class RollStore {
             Date captureDate = new Date(timestampMillis);
             ExifInterface exif = new ExifInterface(temp.getAbsolutePath());
             exif.setAttribute(ExifInterface.TAG_MAKE, MediaStoreSaver.EXIF_MAKE);
-            exif.setAttribute(ExifInterface.TAG_MODEL, MediaStoreSaver.EXIF_MODEL);
-            exif.setAttribute(ExifInterface.TAG_USER_COMMENT, styleTag);
+            exif.setAttribute(ExifInterface.TAG_MODEL, canonicalModel);
+            exif.setAttribute(ExifInterface.TAG_USER_COMMENT, canonicalStyleTag);
+            if (canonicalFocal > 0) {
+                exif.setAttribute(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM,
+                        Integer.toString(canonicalFocal));
+            }
             exif.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL,
                     new SimpleDateFormat(EXIF_DATE_PATTERN, Locale.US).format(captureDate));
             exif.saveAttributes();
@@ -120,7 +157,8 @@ public final class RollStore {
                 throw new IOException("Unable to finalize roll frame");
             }
             renamed = true;
-            RollFrame frame = new RollFrame(fileName, styleTag, timestampMillis);
+            RollFrame frame = new RollFrame(
+                    fileName, canonicalStyleTag, timestampMillis, canonicalModel, canonicalFocal);
             frames.add(frame);
             persistFrames(frames);
             return frame;
@@ -152,7 +190,8 @@ public final class RollStore {
             }
             try {
                 Uri uri = MediaStoreSaver.saveTagged(
-                        exportContext, bitmap, frame.getStyleTag(), frame.getTimestampMillis());
+                        exportContext, bitmap, frame.getStyleTag(), frame.getTimestampMillis(),
+                        frame.getExifModel(), frame.getFocalLength35mm());
                 exported.add(uri);
             } finally {
                 if (!bitmap.isRecycled()) {
@@ -195,13 +234,15 @@ public final class RollStore {
         File destination = new File(rollDir, MANIFEST_NAME);
         try {
             org.json.JSONObject root = new org.json.JSONObject();
-            root.put("version", 1);
+            root.put("version", 2);
             org.json.JSONArray array = new org.json.JSONArray();
             for (RollFrame frame : frames) {
                 org.json.JSONObject item = new org.json.JSONObject();
                 item.put("file", frame.getFileName());
                 item.put("style", frame.getStyleTag());
                 item.put("timestamp", frame.getTimestampMillis());
+                item.put("model", frame.getExifModel());
+                item.put("focal", frame.getFocalLength35mm());
                 array.put(item);
             }
             root.put("frames", array);
@@ -236,11 +277,16 @@ public final class RollStore {
         private final String fileName;
         private final String styleTag;
         private final long timestampMillis;
+        private final String exifModel;
+        private final int focalLength35mm;
 
-        RollFrame(String fileName, String styleTag, long timestampMillis) {
+        RollFrame(String fileName, String styleTag, long timestampMillis,
+                  String exifModel, int focalLength35mm) {
             this.fileName = fileName;
             this.styleTag = styleTag;
             this.timestampMillis = timestampMillis;
+            this.exifModel = exifModel;
+            this.focalLength35mm = focalLength35mm;
         }
 
         public String getFileName() {
@@ -253,6 +299,14 @@ public final class RollStore {
 
         public long getTimestampMillis() {
             return timestampMillis;
+        }
+
+        public String getExifModel() {
+            return exifModel;
+        }
+
+        public int getFocalLength35mm() {
+            return focalLength35mm;
         }
     }
 }

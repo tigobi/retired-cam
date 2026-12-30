@@ -13,7 +13,7 @@ public class DoubleExposureStateTest {
     public void nonDoubleStylesAlwaysUseSingleExposure() {
         DoubleExposureState state = new DoubleExposureState();
         for (FilmStyle style : FilmStyle.values()) {
-            if (style == FilmStyle.DOUBLE_EXPOSURE) {
+            if (style.isDoubleExposure()) {
                 continue;
             }
             assertEquals(DoubleExposureState.Plan.SINGLE, state.planFor(true, style));
@@ -27,21 +27,21 @@ public class DoubleExposureStateTest {
     public void liveDoubleExposureRequiresTwoTapsAndClearsAfterCommitOrCancel() {
         DoubleExposureState state = new DoubleExposureState();
         assertEquals(DoubleExposureState.Plan.LIVE_FIRST,
-                state.planFor(true, FilmStyle.DOUBLE_EXPOSURE));
+                state.planFor(true, FilmStyle.HOLGA_2X));
         assertTrue(state.markFirstExposureCaptured());
         assertTrue(state.hasPendingFirstExposure());
         assertEquals(DoubleExposureState.Plan.LIVE_SECOND,
-                state.planFor(true, FilmStyle.DOUBLE_EXPOSURE));
+                state.planFor(true, FilmStyle.HOLGA_2X));
 
         // A second first-exposure marker cannot overwrite an already armed pair.
         assertFalse(state.markFirstExposureCaptured());
         assertEquals(DoubleExposureState.Plan.LIVE_SECOND,
-                state.planFor(true, FilmStyle.DOUBLE_EXPOSURE));
+                state.planFor(true, FilmStyle.HOLGA_2X));
 
         assertTrue(state.clear());
         assertFalse(state.hasPendingFirstExposure());
         assertEquals(DoubleExposureState.Plan.LIVE_FIRST,
-                state.planFor(true, FilmStyle.DOUBLE_EXPOSURE));
+                state.planFor(true, FilmStyle.HOLGA_2X));
 
         // Re-arming after a cancellation starts a fresh pair; clearing idle is harmless.
         assertTrue(state.markFirstExposureCaptured());
@@ -53,14 +53,14 @@ public class DoubleExposureStateTest {
     public void blindDoubleExposureAlwaysPlansAutomaticBurstWithoutPendingState() {
         DoubleExposureState state = new DoubleExposureState();
         assertEquals(DoubleExposureState.Plan.BLIND_BURST,
-                state.planFor(false, FilmStyle.DOUBLE_EXPOSURE));
+                state.planFor(false, FilmStyle.HOLGA_2X));
         assertFalse(state.hasPendingFirstExposure());
         assertFalse(state.clear());
 
         // Pending LIVE state never leaks into BLIND planning.
         assertTrue(state.markFirstExposureCaptured());
         assertEquals(DoubleExposureState.Plan.BLIND_BURST,
-                state.planFor(false, FilmStyle.DOUBLE_EXPOSURE));
+                state.planFor(false, FilmStyle.HOLGA_2X));
         assertTrue(state.clear());
     }
 

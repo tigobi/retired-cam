@@ -85,6 +85,13 @@
     <string name="developed_prompt_format">ПЛЁНКА ГОТОВА // КАДРОВ: %1$d</string>
     <string name="developed_prompt_make">КОНТАКТ-ЛИСТ</string>
 
+    <string name="camera_gr_iiix">GR IIIx · 40MM</string>
+    <string name="camera_contax_t2">CONTAX T2 · 38MM</string>
+    <string name="camera_mju_ii">MJU II · 35MM</string>
+    <string name="camera_cine_800t">CINE 800T · 28MM</string>
+    <string name="camera_ccd_2005">CCD 2005 · 28MM</string>
+    <string name="camera_holga_2x">HOLGA 2× · 50MM</string>
+
     <string name="style_ccd_2005">CCD 2005</string>
     <string name="style_warm_film">ТЁПЛАЯ ПЛЁНКА</string>
     <string name="style_cold_night">НОЧНОЕ КИНО</string>
