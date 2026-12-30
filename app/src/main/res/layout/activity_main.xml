@@ -302,6 +302,14 @@
             android:importantForAccessibility="no"
             android:visibility="gone" />
 
+        <com.example.retiredcam.ui.AspectMaskView
+            android:id="@+id/aspectMaskView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clickable="false"
+            android:focusable="false"
+            android:importantForAccessibility="no" />
+
         <View
             android:id="@+id/reticleOverlay"
             android:layout_width="match_parent"

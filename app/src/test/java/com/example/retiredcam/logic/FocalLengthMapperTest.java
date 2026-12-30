@@ -48,6 +48,20 @@ public class FocalLengthMapperTest {
     }
 
     @Test
+    public void mapsAllSixCameraNativeFocalsIntoReachableZoomRatios() {
+        for (FilmStyle style : FilmStyle.values()) {
+            float nativeEq = 24f;
+            float ratio = FocalLengthMapper.zoomRatioForFocalLength(
+                    style.getNativeFocalLengthMm(), nativeEq, 0.5f, 6f);
+            assertEquals(ratio, style.getNativeFocalLengthMm() / nativeEq, EPSILON);
+            assertEquals(Math.round(nativeEq * ratio),
+                    FocalLengthMapper.effectiveFocalLengthMm(nativeEq, ratio));
+        }
+        assertEquals(35, FilmStyle.POLAROID_SX70.getNativeFocalLengthMm());
+        assertEquals(38, FilmStyle.CONTAX_T2.getNativeFocalLengthMm());
+    }
+
+    @Test
     public void manualCycleKeepsNativeFirstThenDeduplicatedReachableSteps() {
         assertArrayEquals(new int[]{40, 28, 35, 50},
                 FocalLengthMapper.buildManualFocalCycle(40, 24f, 1f, 3f));

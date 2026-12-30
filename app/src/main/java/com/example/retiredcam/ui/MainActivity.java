@@ -82,6 +82,7 @@ import com.example.retiredcam.audio.SoundHelper;
 import com.example.retiredcam.camera.FilmProcessor;
 import com.example.retiredcam.camera.MediaStoreSaver;
 import com.example.retiredcam.camera.RollStore;
+import com.example.retiredcam.logic.CameraAspectRatio;
 import com.example.retiredcam.logic.ChamberManager;
 import com.example.retiredcam.logic.DoubleExposureState;
 import com.example.retiredcam.logic.FilmStyle;
@@ -159,6 +160,7 @@ public class MainActivity extends AppCompatActivity {
     private View shoulderReloadButton;
     private ImageView doubleExposureGhost;
     private PreviewVignetteView previewVignette;
+    private AspectMaskView aspectMaskView;
     private FocusReticleView focusReticleView;
     private RevolverCylinderView revolverView;
 
@@ -378,6 +380,7 @@ public class MainActivity extends AppCompatActivity {
         hudResolution = findViewById(R.id.hudResolution);
         doubleExposureGhost = findViewById(R.id.doubleExposureGhost);
         previewVignette = findViewById(R.id.previewVignette);
+        aspectMaskView = findViewById(R.id.aspectMaskView);
         drumModeToggle = findViewById(R.id.drumModeToggle);
         autoModeLabel = findViewById(R.id.autoModeLabel);
         lockModeLabel = findViewById(R.id.lockModeLabel);
@@ -630,6 +633,9 @@ public class MainActivity extends AppCompatActivity {
         previewView.setLayerType(View.LAYER_TYPE_HARDWARE, previewFilterPaint);
         previewVignette.setVisibility(View.VISIBLE);
         previewVignette.setAlpha(vignetteAlphaFor(style));
+        if (aspectMaskView != null) {
+            aspectMaskView.setAspectRatio(style.getAspectRatio());
+        }
         // The double-exposure ghost is driven only by the in-memory pending exposure bitmap.
     }
 
@@ -649,33 +655,33 @@ public class MainActivity extends AppCompatActivity {
         switch (style) {
             case GR_IIIX:
                 rGain = 1.00f; gGain = 1.00f; bGain = 1.00f;
-                saturation = 0.00f; contrast = 1.56f;
+                saturation = 0.00f; contrast = 1.38f;
                 liftR = 0.000f; liftG = 0.000f; liftB = 0.000f;
                 break;
             case CONTAX_T2:
-                rGain = 1.08f; gGain = 1.00f; bGain = 0.86f;
-                saturation = 1.08f; contrast = 1.08f;
-                liftR = 0.050f; liftG = 0.044f; liftB = 0.038f;
+                rGain = 1.07f; gGain = 1.00f; bGain = 0.85f;
+                saturation = 1.10f; contrast = 1.06f;
+                liftR = 0.055f; liftG = 0.051f; liftB = 0.043f;
                 break;
-            case MJU_II:
-                rGain = 1.03f; gGain = 1.02f; bGain = 0.98f;
-                saturation = 1.10f; contrast = 1.18f;
-                liftR = 0.015f; liftG = 0.035f; liftB = 0.028f;
+            case POLAROID_SX70:
+                rGain = 1.00f; gGain = 1.00f; bGain = 1.00f;
+                saturation = 0.84f; contrast = 0.90f;
+                liftR = 0.080f; liftG = 0.100f; liftB = 0.104f;
                 break;
             case CINE_800T:
-                rGain = 1.03f; gGain = 1.00f; bGain = 0.92f;
-                saturation = 1.08f; contrast = 1.15f;
-                liftR = 0.000f; liftG = 0.025f; liftB = 0.045f;
+                rGain = 1.04f; gGain = 1.01f; bGain = 0.94f;
+                saturation = 1.08f; contrast = 1.18f;
+                liftR = 0.000f; liftG = 0.025f; liftB = 0.065f;
                 break;
             case CCD_2005:
-                rGain = 1.07f; gGain = 1.01f; bGain = 1.06f;
-                saturation = 1.32f; contrast = 1.22f;
-                liftR = 0.010f; liftG = 0.020f; liftB = 0.035f;
+                rGain = 1.06f; gGain = 1.02f; bGain = 1.07f;
+                saturation = 1.24f; contrast = 1.20f;
+                liftR = 0.010f; liftG = 0.025f; liftB = 0.045f;
                 break;
             case HOLGA_2X:
             default:
                 rGain = 1.10f; gGain = 1.02f; bGain = 0.88f;
-                saturation = 1.38f; contrast = 1.16f;
+                saturation = 1.22f; contrast = 1.16f;
                 liftR = 0.015f; liftG = 0.015f; liftB = 0.005f;
                 break;
         }
@@ -706,12 +712,12 @@ public class MainActivity extends AppCompatActivity {
                 return 0.55f;
             case CONTAX_T2:
                 return 0.42f;
-            case MJU_II:
-                return 0.68f;
+            case POLAROID_SX70:
+                return 0.58f;
             case CINE_800T:
-                return 0.62f;
+                return 0.68f;
             case CCD_2005:
-                return 0.38f;
+                return 0.32f;
             case HOLGA_2X:
             default:
                 return 1.0f;
@@ -1799,12 +1805,14 @@ public class MainActivity extends AppCompatActivity {
      * the caller.
      */
     private Bitmap decodeNormalizedExposure(ImageProxy image, boolean mirrorHorizontally,
-                                            ResolutionPreset preset) {
+                                            ResolutionPreset preset,
+                                            CameraAspectRatio aspectRatio) {
         Bitmap source = null;
         try {
             int rotationDegrees = image.getImageInfo().getRotationDegrees();
             source = convertImageProxyToBitmap(image);
-            return filmProcessor.normalizeRaw(source, rotationDegrees, mirrorHorizontally, preset);
+            return filmProcessor.normalizeRaw(
+                    source, rotationDegrees, mirrorHorizontally, preset, aspectRatio);
         } finally {
             try {
                 image.close();
@@ -1823,7 +1831,8 @@ public class MainActivity extends AppCompatActivity {
                                         boolean mirrorHorizontally, ResolutionPreset capturePreset) {
         final Bitmap raw;
         try {
-            raw = decodeNormalizedExposure(image, mirrorHorizontally, capturePreset);
+            raw = decodeNormalizedExposure(image, mirrorHorizontally, capturePreset,
+                    FilmStyle.HOLGA_2X.getAspectRatio());
         } catch (RuntimeException error) {
             Log.e(TAG, "Unable to develop first double exposure", error);
             postCaptureError(R.string.capture_failed, captureToken);
@@ -1868,7 +1877,8 @@ public class MainActivity extends AppCompatActivity {
         Bitmap nextThumbnail = null;
         try {
             try {
-                secondRaw = decodeNormalizedExposure(image, mirrorHorizontally, capturePreset);
+                secondRaw = decodeNormalizedExposure(image, mirrorHorizontally, capturePreset,
+                        FilmStyle.HOLGA_2X.getAspectRatio());
             } catch (RuntimeException error) {
                 Log.e(TAG, "Unable to convert second double exposure", error);
                 postCaptureError(R.string.capture_failed, captureToken);

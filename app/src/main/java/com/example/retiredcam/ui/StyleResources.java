@@ -23,8 +23,8 @@ public final class StyleResources {
                 return R.string.camera_gr_iiix;
             case CONTAX_T2:
                 return R.string.camera_contax_t2;
-            case MJU_II:
-                return R.string.camera_mju_ii;
+            case POLAROID_SX70:
+                return R.string.camera_sx70;
             case CINE_800T:
                 return R.string.camera_cine_800t;
             case CCD_2005:
