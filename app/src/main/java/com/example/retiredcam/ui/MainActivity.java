@@ -20,9 +20,11 @@ import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.ImageFormat;
 import android.graphics.Paint;
+import android.graphics.RenderEffect;
 import android.graphics.drawable.ColorDrawable;
 import android.hardware.camera2.CameraCharacteristics;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -53,6 +55,7 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.OptIn;
+import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.camera.core.Camera;
 import androidx.camera.core.CameraControl;
@@ -127,6 +130,7 @@ public class MainActivity extends AppCompatActivity {
     private static final long SCREEN_FLASH_MAX_TIMEOUT_MS = 3000L;
     private static final long ORIENTATION_ANIMATION_MS = 180L;
     private static final long ZOOM_ANIMATION_DURATION_MS = 160L;
+    private static final float PREFERRED_REFRESH_RATE_HZ = 60f;
     private static final float FALLBACK_MIN_ZOOM_RATIO = 1f;
     private static final float FALLBACK_MAX_ZOOM_RATIO = 100f;
     private static final int MAX_PENDING_CAPTURE_JOBS = 24;
@@ -184,6 +188,7 @@ public class MainActivity extends AppCompatActivity {
     private final Paint previewFilterPaint = new Paint();
     private final Runnable evStepperCollapseRunnable = this::hideEvStepper;
     private final ColorFilter[] previewFilters = new ColorFilter[FilmStyle.values().length];
+    private PreviewRenderEffectCache previewRenderEffectCache;
     private final AutoBurstController autoBurstController = new AutoBurstController();
     private final DeviceOrientationMapper orientationMapper = new DeviceOrientationMapper();
     private final AtomicInteger pendingCaptureJobs = new AtomicInteger();
@@ -275,6 +280,9 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         LocaleManager.applySavedLocale(this);
         EdgeToEdge.enable(this);
+        WindowManager.LayoutParams windowAttributes = getWindow().getAttributes();
+        windowAttributes.preferredRefreshRate = PREFERRED_REFRESH_RATE_HZ;
+        getWindow().setAttributes(windowAttributes);
         setContentView(R.layout.activity_main);
 
         bindViews();
@@ -407,6 +415,9 @@ public class MainActivity extends AppCompatActivity {
         }
         hideEvStepper();
         cancelPendingAutoBurst();
+        if (soundHelper != null) {
+            soundHelper.stopAll();
+        }
         releaseScreenFlashForBackground();
     }
 
@@ -767,8 +778,17 @@ public class MainActivity extends AppCompatActivity {
         if (frontFillBorder != null) {
             frontFillBorder.setFlashTintColor(currentScreenFlashTint());
         }
-        previewFilterPaint.setColorFilter(previewFilterFor(style));
-        previewView.setLayerType(View.LAYER_TYPE_HARDWARE, previewFilterPaint);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (previewRenderEffectCache == null) {
+                previewRenderEffectCache = new PreviewRenderEffectCache();
+            }
+            previewView.setLayerType(View.LAYER_TYPE_NONE, null);
+            previewView.setRenderEffect(
+                    previewRenderEffectCache.effectFor(style, previewFilterFor(style)));
+        } else {
+            previewFilterPaint.setColorFilter(previewFilterFor(style));
+            previewView.setLayerType(View.LAYER_TYPE_HARDWARE, previewFilterPaint);
+        }
         previewVignette.setVisibility(View.VISIBLE);
         previewVignette.setAlpha(vignetteAlphaFor(style));
         if (aspectMaskView != null) {
@@ -960,7 +980,7 @@ public class MainActivity extends AppCompatActivity {
             cameraBindingInProgress = false;
             return;
         }
-        ResolutionSelector previewSelector = createResolutionSelector(ResolutionPreset.P1080);
+        ResolutionSelector previewSelector = createPreviewResolutionSelector();
         ResolutionSelector captureSelector = createResolutionSelector(resolutionPreset);
         int previewRotation = currentDisplayRotation();
         int captureRotation = DeviceOrientationMapper.surfaceRotationForSnappedAngle(
@@ -1027,12 +1047,22 @@ public class MainActivity extends AppCompatActivity {
         currentZoomRatio = 1.0f;
     }
 
+    private ResolutionSelector createPreviewResolutionSelector() {
+        return createResolutionSelector(
+                new Size(960, 720),
+                ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER);
+    }
+
     private ResolutionSelector createResolutionSelector(ResolutionPreset preset) {
+        return createResolutionSelector(
+                new Size(preset.getLandscapeWidth(), preset.getLandscapeHeight()),
+                ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER);
+    }
+
+    private ResolutionSelector createResolutionSelector(Size targetSize, int fallbackRule) {
         return new ResolutionSelector.Builder()
                 .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
-                .setResolutionStrategy(new ResolutionStrategy(
-                        new Size(preset.getLandscapeWidth(), preset.getLandscapeHeight()),
-                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
+                .setResolutionStrategy(new ResolutionStrategy(targetSize, fallbackRule))
                 .build();
     }
 
@@ -1044,6 +1074,7 @@ public class MainActivity extends AppCompatActivity {
         }
         Preview preview = new Preview.Builder()
                 .setResolutionSelector(previewSelector)
+                .setTargetFrameRate(new Range<>(15, 30))
                 .setTargetRotation(previewRotation)
                 .build();
         preview.setSurfaceProvider(previewView.getSurfaceProvider());
@@ -1589,6 +1620,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         attributes.screenBrightness = brightness;
+        attributes.preferredRefreshRate = PREFERRED_REFRESH_RATE_HZ;
         window.setAttributes(attributes);
     }
 
@@ -2040,10 +2072,12 @@ public class MainActivity extends AppCompatActivity {
         if (screenFlashActive) {
             shutterFlash.animate().cancel();
             shutterFlash.setAlpha(0f);
+            shutterFlash.setVisibility(View.GONE);
             return;
         }
         shutterFlash.animate().cancel();
         shutterFlash.setAlpha(0f);
+        shutterFlash.setVisibility(View.VISIBLE);
         shutterFlash.animate()
                 .alpha(flashAlpha)
                 .setDuration(45L)
@@ -2055,6 +2089,11 @@ public class MainActivity extends AppCompatActivity {
                     shutterFlash.animate()
                             .alpha(0f)
                             .setDuration(170L)
+                            .withEndAction(() -> {
+                                if (!isDestroyed()) {
+                                    shutterFlash.setVisibility(View.GONE);
+                                }
+                            })
                             .start();
                 })
                 .start();
@@ -2184,7 +2223,7 @@ public class MainActivity extends AppCompatActivity {
         if (styleBadge != null) {
             styleBadge.animate().cancel();
             styleBadge.setAlpha(0f);
-            styleBadge.setVisibility(View.INVISIBLE);
+            styleBadge.setVisibility(View.GONE);
         }
     }
 
@@ -2217,7 +2256,7 @@ public class MainActivity extends AppCompatActivity {
                     .setDuration(BADGE_FADE_OUT_MS)
                     .withEndAction(() -> {
                         if (token == badgeToken && !isDestroyed()) {
-                            styleBadge.setVisibility(View.INVISIBLE);
+                            styleBadge.setVisibility(View.GONE);
                         }
                     })
                     .start();
@@ -2460,9 +2499,11 @@ public class MainActivity extends AppCompatActivity {
         mainHandler.removeCallbacksAndMessages(null);
         if (shutterFlash != null) {
             shutterFlash.animate().cancel();
+            shutterFlash.setVisibility(View.GONE);
         }
         if (styleBadge != null) {
             styleBadge.animate().cancel();
+            styleBadge.setVisibility(View.GONE);
         }
         cancelZoomAnimation();
         if (zoomStateLiveData != null) {
@@ -2490,8 +2531,12 @@ public class MainActivity extends AppCompatActivity {
             focusReticleView.clear();
         }
         if (previewView != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                previewView.setRenderEffect(null);
+            }
             previewView.setLayerType(View.LAYER_TYPE_NONE, null);
         }
+        previewRenderEffectCache = null;
         if (processingExecutor != null) {
             processingExecutor.shutdownNow();
         }
@@ -2506,6 +2551,21 @@ public class MainActivity extends AppCompatActivity {
             thumbnailBitmap = null;
         }
         super.onDestroy();
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private static final class PreviewRenderEffectCache {
+        private final RenderEffect[] effects = new RenderEffect[FilmStyle.values().length];
+
+        RenderEffect effectFor(FilmStyle style, ColorFilter filter) {
+            int index = style.ordinal();
+            RenderEffect effect = effects[index];
+            if (effect == null) {
+                effect = RenderEffect.createColorFilterEffect(filter);
+                effects[index] = effect;
+            }
+            return effect;
+        }
     }
 
     private static final class JpegFrame {

@@ -5,9 +5,13 @@ import android.media.AudioFormat;
 import android.media.AudioTrack;
 import android.util.Log;
 
-import java.util.concurrent.ExecutorService;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Procedural camera sounds synthesized at runtime as 16-bit mono 44.1 kHz PCM.
@@ -18,9 +22,15 @@ public final class SoundHelper {
     private static final String TAG = "SoundHelper";
     private static final int SAMPLE_RATE = 44_100;
     private static final int TICK_VOICES = 3;
+    private static final long TICK_DURATION_MS = 38L;
+    private static final long SHUTTER_DURATION_MS = 180L;
+    private static final long RELOAD_DURATION_MS = 440L;
+    private static final long LENS_WHIR_DURATION_MS = 190L;
+    private static final long STOP_GRACE_MS = 50L;
     private static final double TWO_PI = Math.PI * 2.0;
 
-    private final ExecutorService audioExecutor;
+    private final ScheduledExecutorService audioExecutor;
+    private final Map<AudioTrack, ScheduledFuture<?>> autoStopFutures = new IdentityHashMap<>();
     private final AudioTrack[] tickTracks = new AudioTrack[TICK_VOICES];
     private AudioTrack shutterTrack;
     private AudioTrack reloadTrack;
@@ -33,10 +43,11 @@ public final class SoundHelper {
     private final Runnable shutterCommand = this::playShutterOnAudioThread;
     private final Runnable reloadCommand = this::playReloadOnAudioThread;
     private final Runnable lensWhirCommand = this::playLensWhirOnAudioThread;
+    private final Runnable stopAllCommand = this::stopAllOnAudioThread;
     private final Runnable releaseCommand = this::releaseOnAudioThread;
 
     public SoundHelper() {
-        audioExecutor = Executors.newSingleThreadExecutor(runnable -> {
+        audioExecutor = Executors.newSingleThreadScheduledExecutor(runnable -> {
             Thread thread = new Thread(runnable, "RetiredCam-Audio");
             thread.setDaemon(true);
             return thread;
@@ -58,6 +69,10 @@ public final class SoundHelper {
 
     public void playLensWhir() {
         executeIfActive(lensWhirCommand);
+    }
+
+    public void stopAll() {
+        executeIfActive(stopAllCommand);
     }
 
     public void release() {
@@ -108,30 +123,45 @@ public final class SoundHelper {
         }
         int voice = nextTickVoice;
         nextTickVoice = (nextTickVoice + 1) % TICK_VOICES;
-        replay(tickTracks[voice], "tick");
+        replay(tickTracks[voice], "tick", TICK_DURATION_MS);
     }
 
     private void playShutterOnAudioThread() {
         if (!released) {
-            replay(shutterTrack, "shutter");
+            replay(shutterTrack, "shutter", SHUTTER_DURATION_MS);
         }
     }
 
     private void playReloadOnAudioThread() {
         if (!released) {
-            replay(reloadTrack, "reload");
+            replay(reloadTrack, "reload", RELOAD_DURATION_MS);
         }
     }
 
     private void playLensWhirOnAudioThread() {
         if (!released) {
-            replay(lensWhirTrack, "lens-whir");
+            replay(lensWhirTrack, "lens-whir", LENS_WHIR_DURATION_MS);
         }
     }
 
-    private void releaseOnAudioThread() {
+    private void stopAllOnAudioThread() {
+        if (released) {
+            return;
+        }
+        cancelAllPendingStops();
         for (AudioTrack track : tickTracks) {
-            releaseTrack(track);
+            stopTrack(track);
+        }
+        stopTrack(shutterTrack);
+        stopTrack(reloadTrack);
+        stopTrack(lensWhirTrack);
+    }
+
+    private void releaseOnAudioThread() {
+        cancelAllPendingStops();
+        for (int i = 0; i < tickTracks.length; i++) {
+            releaseTrack(tickTracks[i]);
+            tickTracks[i] = null;
         }
         releaseTrack(shutterTrack);
         releaseTrack(reloadTrack);
@@ -178,10 +208,11 @@ public final class SoundHelper {
         }
     }
 
-    private static void replay(AudioTrack track, String name) {
+    private void replay(AudioTrack track, String name, long durationMs) {
         if (track == null) {
             return;
         }
+        cancelPendingStop(track);
         try {
             if (track.getState() != AudioTrack.STATE_INITIALIZED) {
                 return;
@@ -191,8 +222,54 @@ public final class SoundHelper {
             }
             track.reloadStaticData();
             track.play();
+            scheduleAutoStop(track, durationMs + STOP_GRACE_MS);
         } catch (IllegalStateException | UnsupportedOperationException error) {
             Log.w(TAG, "Unable to play sound: " + name, error);
+        }
+    }
+
+    private void scheduleAutoStop(AudioTrack track, long delayMs) {
+        try {
+            ScheduledFuture<?> future = audioExecutor.schedule(
+                    () -> stopAfterPlayback(track), delayMs, TimeUnit.MILLISECONDS);
+            autoStopFutures.put(track, future);
+        } catch (RejectedExecutionException ignored) {
+            // Executor is shutting down; release already stops every track.
+        }
+    }
+
+    private void stopAfterPlayback(AudioTrack track) {
+        autoStopFutures.remove(track);
+        if (!released) {
+            stopTrack(track);
+        }
+    }
+
+    private void cancelPendingStop(AudioTrack track) {
+        ScheduledFuture<?> pending = autoStopFutures.remove(track);
+        if (pending != null) {
+            pending.cancel(false);
+        }
+    }
+
+    private void cancelAllPendingStops() {
+        for (ScheduledFuture<?> future : autoStopFutures.values()) {
+            future.cancel(false);
+        }
+        autoStopFutures.clear();
+    }
+
+    private static void stopTrack(AudioTrack track) {
+        if (track == null) {
+            return;
+        }
+        try {
+            if (track.getState() == AudioTrack.STATE_INITIALIZED
+                    && track.getPlayState() != AudioTrack.PLAYSTATE_STOPPED) {
+                track.stop();
+            }
+        } catch (IllegalStateException error) {
+            Log.w(TAG, "Unable to stop AudioTrack", error);
         }
     }
 
@@ -200,13 +277,7 @@ public final class SoundHelper {
         if (track == null) {
             return;
         }
-        try {
-            if (track.getPlayState() != AudioTrack.PLAYSTATE_STOPPED) {
-                track.stop();
-            }
-        } catch (IllegalStateException error) {
-            Log.w(TAG, "Unable to stop AudioTrack during release", error);
-        }
+        stopTrack(track);
         try {
             track.release();
         } catch (RuntimeException error) {
@@ -215,7 +286,7 @@ public final class SoundHelper {
     }
 
     private static short[] buildTickPcm() {
-        int count = samplesFor(0.038);
+        int count = samplesFor(TICK_DURATION_MS / 1000.0);
         float[] buffer = new float[count];
         Noise noise = new Noise(0x51A7L);
         for (int i = 0; i < count; i++) {
@@ -231,8 +302,7 @@ public final class SoundHelper {
     }
 
     private static short[] buildShutterPcm() {
-        double duration = 0.18;
-        int count = samplesFor(duration);
+        int count = samplesFor(SHUTTER_DURATION_MS / 1000.0);
         float[] buffer = new float[count];
         Noise noise = new Noise(0xA11CE5L);
         for (int i = 0; i < count; i++) {
@@ -257,7 +327,7 @@ public final class SoundHelper {
     }
 
     private static short[] buildReloadPcm() {
-        double duration = 0.44;
+        double duration = RELOAD_DURATION_MS / 1000.0;
         int count = samplesFor(duration);
         float[] buffer = new float[count];
         Noise noise = new Noise(0xC1C1E5L);
@@ -287,7 +357,7 @@ public final class SoundHelper {
     }
 
     private static short[] buildLensWhirPcm() {
-        double duration = 0.19;
+        double duration = LENS_WHIR_DURATION_MS / 1000.0;
         int count = samplesFor(duration);
         float[] buffer = new float[count];
         Noise noise = new Noise(0x1E75A11L);

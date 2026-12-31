@@ -302,10 +302,10 @@
             android:id="@+id/shutterFlash"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:alpha="0"
             android:background="@color/fg"
             android:clickable="false"
-            android:importantForAccessibility="no" />
+            android:importantForAccessibility="no"
+            android:visibility="gone" />
 
         <com.example.retiredcam.ui.FrontFillBorderView
             android:id="@+id/frontFillBorder"
@@ -447,7 +447,6 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="center"
                 android:layout_margin="16dp"
-                android:alpha="0"
                 android:background="@drawable/bg_badge"
                 android:elevation="0dp"
                 android:fontFamily="monospace"
@@ -460,7 +459,7 @@
                 android:textColor="@color/fg"
                 android:textSize="15sp"
                 android:textStyle="bold"
-                android:visibility="invisible" />
+                android:visibility="gone" />
         </FrameLayout>
 
         <LinearLayout

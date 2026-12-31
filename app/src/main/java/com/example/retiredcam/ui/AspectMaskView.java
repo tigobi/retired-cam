@@ -1,5 +1,7 @@
 package com.example.retiredcam.ui;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
@@ -29,6 +31,7 @@ public class AspectMaskView extends View {
     private float holeRight = 1f;
     private float holeBottom = 1f;
     private boolean hasAspect;
+    private boolean targetFullFrame;
     private ValueAnimator animator;
 
     public AspectMaskView(Context context) {
@@ -82,17 +85,21 @@ public class AspectMaskView extends View {
                 targetBottom = 1f;
                 break;
         }
+        targetFullFrame = ratio == CameraAspectRatio.RATIO_4_3;
         if (animator != null) {
-            animator.cancel();
+            ValueAnimator previous = animator;
             animator = null;
+            previous.cancel();
         }
         if (!hasAspect) {
             hasAspect = true;
             setHole(targetLeft, targetTop, targetRight, targetBottom);
+            setVisibility(targetFullFrame ? GONE : VISIBLE);
             return;
         }
         if (holeLeft == targetLeft && holeTop == targetTop
                 && holeRight == targetRight && holeBottom == targetBottom) {
+            setVisibility(targetFullFrame ? GONE : VISIBLE);
             return;
         }
         final float startLeft = holeLeft;
@@ -103,10 +110,11 @@ public class AspectMaskView extends View {
         final float endTop = targetTop;
         final float endRight = targetRight;
         final float endBottom = targetBottom;
-        animator = ValueAnimator.ofFloat(0f, 1f);
-        animator.setDuration(TRANSITION_MS);
-        animator.setInterpolator(new AccelerateDecelerateInterpolator());
-        animator.addUpdateListener(animation -> {
+        final ValueAnimator transition = ValueAnimator.ofFloat(0f, 1f);
+        animator = transition;
+        transition.setDuration(TRANSITION_MS);
+        transition.setInterpolator(new AccelerateDecelerateInterpolator());
+        transition.addUpdateListener(animation -> {
             float fraction = (float) animation.getAnimatedValue();
             setHole(
                     startLeft + (endLeft - startLeft) * fraction,
@@ -114,7 +122,19 @@ public class AspectMaskView extends View {
                     startRight + (endRight - startRight) * fraction,
                     startBottom + (endBottom - startBottom) * fraction);
         });
-        animator.start();
+        transition.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (animator == transition) {
+                    animator = null;
+                    if (targetFullFrame) {
+                        setVisibility(GONE);
+                    }
+                }
+            }
+        });
+        setVisibility(VISIBLE);
+        transition.start();
     }
 
     private void setHole(float left, float top, float right, float bottom) {
@@ -161,8 +181,9 @@ public class AspectMaskView extends View {
     @Override
     protected void onDetachedFromWindow() {
         if (animator != null) {
-            animator.cancel();
+            ValueAnimator previous = animator;
             animator = null;
+            previous.cancel();
         }
         super.onDetachedFromWindow();
     }
