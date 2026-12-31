@@ -992,8 +992,8 @@ public class MainActivity extends AppCompatActivity {
         switch (style) {
             case EXP_98:
                 return 0.62f;
-            case CONTAX_T2:
-                return 0.42f;
+            case HELIOS_44:
+                return 0.24f;
             case POLAROID_SX70:
                 return 0.58f;
             case CINE_800T:

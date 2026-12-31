@@ -50,8 +50,12 @@ public final class LabState {
         this.stampEnabled = stampEnabled;
     }
 
+    public static boolean supportsStamp(FilmStyle style) {
+        return style == FilmStyle.EXP_98 || style == FilmStyle.CCD_2005;
+    }
+
     public boolean isStampRelevant() {
-        return style.hasDateStamp();
+        return supportsStamp(style);
     }
 
     public boolean isSecondPhotoRelevant() {

@@ -5,7 +5,7 @@ Minimalist industrial retro film camera for Android built around a tactile 6-cha
 ![Platform](https://img.shields.io/badge/Android-API%2029%2B-141416?style=flat-square&labelColor=0E0E0E&color=FF6B00)
 ![Language](https://img.shields.io/badge/Java-Pure%20Views-141416?style=flat-square&labelColor=0E0E0E&color=2C2C32)
 ![CameraX](https://img.shields.io/badge/CameraX-1.7.0-141416?style=flat-square&labelColor=0E0E0E&color=2C2C32)
-![Tests](https://img.shields.io/badge/JUnit-135%20passing-141416?style=flat-square&labelColor=0E0E0E&color=2C2C32)
+![Tests](https://img.shields.io/badge/JUnit-140%20passing-141416?style=flat-square&labelColor=0E0E0E&color=2C2C32)
 
 > **Zero external graphics, font, or audio assets.** All color grading, highlight bloom/halation, film grain, 7-segment LED and 5×7 dot-matrix date stamps, icons, and mechanical shutter/drum sounds are rendered procedurally using Android APIs.
 
@@ -17,8 +17,8 @@ Each chamber has a distinct color-coded metallic/enamel cartridge rim that dims 
 
 | Chamber | Stock | Look & Optical Profile | Date / Special |
 | :--- | :--- | :--- | :--- |
-| **`EXP98`** | **EXP '98** | Bold expired 90s emulsion: magenta-violet shift, lifted plum shadows, pink-magenta bloom, coarse grain, medium vignette. | Dusty plum-rose rim |
-| **`T2`** | **CONTAX T2** | Punchy warm golden film: deep blacks, warm Pro-Mist highlight glow, fine organic grain, light vignette. | Procedural 7-segment quartz LED date (`'YY MM DD`) |
+| **`EXP98`** | **EXP '98** | Bold expired 90s emulsion: magenta-violet shift, lifted plum shadows, pink-magenta bloom, coarse grain, medium vignette. | Procedural 7-segment quartz LED date (`'YY MM DD`) + dusty plum-rose rim |
+| **`H44`** | **HELIOS 44** | Soviet golden-hour film: amber-warm highlights, lifted chocolate-olive shadows, peripheral lens softness, honey bloom, subtle veiling flare, soft vignette, medium-fine grain. | Aged copper rim |
 | **`SX70`** | **SX-70** | Vintage instant film: lifted cool mint-teal shadows, creamy highlights, soft contrast, creamy instant glow. | Muted mint enamel rim |
 | **`800T`** | **CINE 800T** | Night tungsten cinema: deep teal/cyan shadows, amber highlights, dual-layer red halation, fine grain. | Steel cyan rim + crimson primer dot |
 | **`'05`** | **CCD 2005** | Y2K compact digicam: boosted cyan-blue/red saturation, crisp contrast, cool specular bloom, RGB chroma noise. | Procedural 5×7 dot-matrix date & time (`YYYY/MM/DD HH:MM`) |

@@ -21,8 +21,8 @@ public final class StyleResources {
         switch (style) {
             case EXP_98:
                 return R.string.camera_exp_98;
-            case CONTAX_T2:
-                return R.string.camera_contax_t2;
+            case HELIOS_44:
+                return R.string.camera_helios_44;
             case POLAROID_SX70:
                 return R.string.camera_sx70;
             case CINE_800T:

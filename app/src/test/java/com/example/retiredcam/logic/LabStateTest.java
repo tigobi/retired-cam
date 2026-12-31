@@ -16,6 +16,7 @@ public class LabStateTest {
         assertEquals(LabAspectRatio.ORIGINAL, state.getAspectRatio());
         assertEquals(ResolutionPreset.P1080, state.getResolutionPreset());
         assertTrue(state.isStampEnabled());
+        assertTrue(state.isStampRelevant());
         assertFalse(state.hasSecondPhotoUri());
         assertFalse(state.isSecondPhotoRelevant());
     }
@@ -23,11 +24,16 @@ public class LabStateTest {
     @Test
     public void styleSwitchingControlsStampAndSecondPhotoVisibility() {
         LabState state = new LabState();
-        assertFalse(state.isStampRelevant());
+        for (FilmStyle style : FilmStyle.values()) {
+            boolean expectedStamp = style == FilmStyle.EXP_98 || style == FilmStyle.CCD_2005;
+            assertEquals(style + " stamp support", expectedStamp,
+                    LabState.supportsStamp(style));
+        }
+        assertTrue(state.isStampRelevant());
         assertFalse(state.isSecondPhotoRelevant());
 
-        state.setStyle(FilmStyle.CONTAX_T2);
-        assertTrue(state.isStampRelevant());
+        state.setStyle(FilmStyle.HELIOS_44);
+        assertFalse(state.isStampRelevant());
         assertFalse(state.isSecondPhotoRelevant());
         state.setStyle(FilmStyle.CCD_2005);
         assertTrue(state.isStampRelevant());

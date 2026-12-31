@@ -42,12 +42,10 @@ public final class FilmColorGrade {
                 return build(1.16f, 0.84f, 1.10f, 1.08f, 1.12f,
                         14f, 2f, 24f);
             }
-            case CONTAX_T2: {
-                // Punchy Kodak Gold: deep crisp blacks (-4 toe), warm golden highlights.
-                float contrast = 1.16f;
-                float baseOffset = 128f * (1f - contrast) - 4f;
-                return build(1.07f, 1.00f, 0.84f, 1.12f, contrast,
-                        baseOffset, baseOffset, baseOffset);
+            case HELIOS_44: {
+                // Soviet golden-hour film: amber-warm highlights and lifted chocolate-olive shadows.
+                return build(1.12f, 1.03f, 0.83f, 1.06f, 1.05f,
+                        14f, 10f, 2f);
             }
             case POLAROID_SX70: {
                 // Faded mint-cream instant film: low contrast, pastel color, cool lifted shadows.

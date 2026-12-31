@@ -41,31 +41,28 @@ public class FilmColorGradeTest {
     }
 
     @Test
-    public void contaxT2IsCrispGoldenWhileSx70IsMilkyMintPastel() {
-        float[] contax = FilmColorGrade.captureMatrix(FilmStyle.CONTAX_T2);
+    public void helios44IsWarmGoldenWithLiftedShadowsWhileSx70IsMilkyMintPastel() {
+        float[] helios = FilmColorGrade.captureMatrix(FilmStyle.HELIOS_44);
         float[] sx70 = FilmColorGrade.captureMatrix(FilmStyle.POLAROID_SX70);
-        float[] contaxBlack = apply(contax, 0, 0, 0);
+        float[] heliosBlack = apply(helios, 0, 0, 0);
         float[] sx70Black = apply(sx70, 0, 0, 0);
-        assertEquals("CONTAX keeps deep blacks", 0f, contaxBlack[0], 0.01f);
-        assertEquals(0f, contaxBlack[1], 0.01f);
-        assertEquals(0f, contaxBlack[2], 0.01f);
+        assertEquals("HELIOS warm red shadow floor", 14f, heliosBlack[0], 0.75f);
+        assertEquals("HELIOS warm green shadow floor", 10f, heliosBlack[1], 0.75f);
+        assertEquals("HELIOS warm blue shadow floor", 2f, heliosBlack[2], 0.75f);
+        assertTrue("HELIOS shadows stay warm", heliosBlack[0] > heliosBlack[1]
+                && heliosBlack[1] > heliosBlack[2]);
         assertTrue("SX-70 shadows are lifted", sx70Black[0] > 20f && sx70Black[1] > 35f
                 && sx70Black[2] > 35f);
         assertTrue("SX-70 mint shadows have G/B above R",
                 sx70Black[1] > sx70Black[0] && sx70Black[2] > sx70Black[0]);
 
-        float[] contaxMid = apply(contax, 128, 128, 128);
+        float[] heliosMid = apply(helios, 128, 128, 128);
         float[] sx70Mid = apply(sx70, 128, 128, 128);
-        assertTrue("CONTAX is warm golden", contaxMid[0] > contaxMid[2] + 15f);
-        float contaxRange = luminance(apply(contax, 255, 255, 255))
-                - luminance(apply(contax, 0, 0, 0));
-        float sx70Range = luminance(apply(sx70, 255, 255, 255))
-                - luminance(apply(sx70, 0, 0, 0));
-        assertTrue("CONTAX contrast range stronger than SX-70: "
-                + contaxRange + " vs " + sx70Range, contaxRange > sx70Range + 10f);
+        assertTrue("HELIOS is warm golden", heliosMid[0] > heliosMid[1]
+                && heliosMid[1] > heliosMid[2] && heliosMid[0] > heliosMid[2] + 15f);
         assertTrue("SX-70 midtones remain milky cool pastel",
                 sx70Mid[1] >= sx70Mid[0] && sx70Mid[2] >= sx70Mid[0]);
-        assertNotEquals(0f, Math.abs(contaxMid[0] - sx70Mid[0]));
+        assertNotEquals(0f, Math.abs(heliosMid[0] - sx70Mid[0]));
     }
 
     @Test
@@ -91,7 +88,4 @@ public class FilmColorGradeTest {
         return Math.max(0f, Math.min(255f, value));
     }
 
-    private static float luminance(float[] rgb) {
-        return 0.213f * rgb[0] + 0.715f * rgb[1] + 0.072f * rgb[2];
-    }
 }

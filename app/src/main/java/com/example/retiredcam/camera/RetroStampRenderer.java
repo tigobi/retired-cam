@@ -13,7 +13,7 @@ import java.util.Locale;
 
 /**
  * Procedural retro date back stamps drawn directly onto the final, already-rotated and cropped
- * bitmap. No external fonts or rendered assets are used: CONTAX T2 renders a genuine 7-segment
+ * bitmap. No external fonts or rendered assets are used: EXP '98 renders a genuine 7-segment
  * amber LED data back and CCD 2005 renders a 5x7 dot-matrix digicam date + time stamp.
  */
 public final class RetroStampRenderer {
@@ -88,7 +88,7 @@ public final class RetroStampRenderer {
     }
 
     /**
-     * Formats the CONTAX T2 quartz date back: apostrophe + two-digit year, month and day.
+     * Formats the EXP '98 quartz date back: apostrophe + two-digit year, month and day.
      */
     public static String formatQuartzDate(long timestampMillis) {
         Calendar calendar = Calendar.getInstance();
