@@ -14,6 +14,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 
+import com.example.retiredcam.logic.CartridgeAppearance;
 import com.example.retiredcam.logic.FilmStyle;
 import com.example.retiredcam.logic.RevolverGeometry;
 import com.example.retiredcam.logic.RevolverPhysics;
@@ -68,17 +69,18 @@ public class RevolverCylinderView extends View {
     private static final int COLOR_HUB_RELOAD = 0xFFF2F2F2;
     private static final int COLOR_BORE_FILL = 0xFF09090B;
     private static final int COLOR_BORE_STROKE = 0xFF2C2C32;
-    private static final int COLOR_BRASS_INACTIVE = 0xFF87734C;
-    private static final int COLOR_BRASS_ACTIVE = 0xFFA88F5D;
-    private static final int COLOR_BRASS_FIRED = 0xFF4E4534;
-    private static final int COLOR_EXTRACTOR_GROOVE = 0xFF40372A;
+    private static final int COLOR_CARTRIDGE_BODY = 0xFF24242A;
+    private static final int COLOR_EXTRACTOR_GROOVE = 0xFF17171B;
     private static final int COLOR_PRIMER_FILL_LIVE = 0xFF1E1C19;
     private static final int COLOR_PRIMER_STROKE_LIVE = 0xFF8A7957;
     private static final int COLOR_ACTIVE_PRESSED_FILL = 0xFF2A1810;
     private static final int COLOR_ACCENT = 0xFFFF6B00;
-    private static final int COLOR_LABEL_LIVE_ACTIVE = 0xFFECE6D8;
-    private static final int COLOR_LABEL_LIVE_INACTIVE = 0xFFACA493;
+    private static final int COLOR_LABEL_LIVE = 0xFFECE6D8;
+    private static final int COLOR_LABEL_SPENT = 0xFF7C7C84;
     private static final int COLOR_INDICATOR_DOT = 0xFFB59A66;
+    private static final float CARTRIDGE_RIM_STROKE_DP = 2.2f;
+    private static final float CARTRIDGE_INNER_RIM_STROKE_DP = 1.1f;
+    private static final float CARTRIDGE_INNER_RIM_INSET_DP = 3.8f;
     private static final float LABEL_LETTER_SPACING = 0.08f;
     private static final float[] MACHINING_OFFSETS_DEG = {-12f, -8f, -4f, 0f, 4f, 8f, 12f};
     private static final float CHAMBER_GAP_OFFSET_DEG = 30f;
@@ -169,7 +171,9 @@ public class RevolverCylinderView extends View {
     private final Paint hubReloadPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint boreFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint boreStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint brassPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint cartridgeBodyPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint cartridgeRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint cartridgeInnerRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint extractorGroovePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint primerFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint primerStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -250,8 +254,12 @@ public class RevolverCylinderView extends View {
         boreStrokePaint.setStyle(Paint.Style.STROKE);
         boreStrokePaint.setStrokeWidth(hairline);
         boreStrokePaint.setColor(COLOR_BORE_STROKE);
-        brassPaint.setStyle(Paint.Style.FILL);
-        brassPaint.setColor(COLOR_BRASS_INACTIVE);
+        cartridgeBodyPaint.setStyle(Paint.Style.FILL);
+        cartridgeBodyPaint.setColor(COLOR_CARTRIDGE_BODY);
+        cartridgeRimPaint.setStyle(Paint.Style.STROKE);
+        cartridgeRimPaint.setStrokeWidth(CARTRIDGE_RIM_STROKE_DP * density);
+        cartridgeInnerRimPaint.setStyle(Paint.Style.STROKE);
+        cartridgeInnerRimPaint.setStrokeWidth(CARTRIDGE_INNER_RIM_STROKE_DP * density);
         extractorGroovePaint.setStyle(Paint.Style.STROKE);
         extractorGroovePaint.setStrokeWidth(Math.max(1f, density));
         extractorGroovePaint.setColor(COLOR_EXTRACTOR_GROOVE);
@@ -653,17 +661,28 @@ public class RevolverCylinderView extends View {
         canvas.drawCircle(0f, 0f, chamberRadius - boreStrokePaint.getStrokeWidth() * 0.5f,
                 boreStrokePaint);
 
-        // Flat cartridge head: muted matte brass, extractor groove and a clean primer disc.
-        if (spent) {
-            brassPaint.setColor(COLOR_BRASS_FIRED);
-        } else if (active) {
-            brassPaint.setColor(COLOR_BRASS_ACTIVE);
-        } else {
-            brassPaint.setColor(COLOR_BRASS_INACTIVE);
-        }
-        canvas.drawCircle(0f, 0f, caseRimRadius, brassPaint);
+        // Gunmetal cartridge head with a flat color-coded rim, extractor groove and primer disc.
+        FilmStyle style = chamberStyles[index];
+        int rimColor = spent
+                ? CartridgeAppearance.spentRimColor(style)
+                : CartridgeAppearance.liveRimColor(style);
+        canvas.drawCircle(0f, 0f, caseRimRadius, cartridgeBodyPaint);
         canvas.drawCircle(0f, 0f, extractorGrooveRadius, extractorGroovePaint);
-        primerFillPaint.setColor(COLOR_PRIMER_FILL_LIVE);
+        cartridgeRimPaint.setColor(rimColor);
+        canvas.drawCircle(0f, 0f,
+                caseRimRadius - cartridgeRimPaint.getStrokeWidth() * 0.5f, cartridgeRimPaint);
+        if (CartridgeAppearance.hasDoubleRing(style)) {
+            float innerRingRadius = Math.max(
+                    primerRadius + cartridgeInnerRimPaint.getStrokeWidth(),
+                    caseRimRadius - CARTRIDGE_INNER_RIM_INSET_DP * density);
+            cartridgeInnerRimPaint.setColor(rimColor);
+            canvas.drawCircle(0f, 0f, innerRingRadius, cartridgeInnerRimPaint);
+        }
+
+        int primerAccent = spent
+                ? CartridgeAppearance.spentPrimerAccentColor(style)
+                : CartridgeAppearance.primerAccentColor(style);
+        primerFillPaint.setColor(primerAccent != 0 ? primerAccent : COLOR_PRIMER_FILL_LIVE);
         primerStrokePaint.setColor(COLOR_PRIMER_STROKE_LIVE);
         canvas.drawCircle(0f, 0f, primerRadius, primerFillPaint);
         canvas.drawCircle(0f, 0f, primerRadius - primerStrokePaint.getStrokeWidth() * 0.5f,
@@ -677,9 +696,8 @@ public class RevolverCylinderView extends View {
         // portrait and counter-rotated landscape UI.
         canvas.save();
         canvas.rotate(RevolverPhysics.uprightLabelRotationDeg(drawAngle) + deviceRotationDeg);
-        FilmStyle style = chamberStyles[index];
         if (style != null) {
-            labelPaint.setColor(active ? COLOR_LABEL_LIVE_ACTIVE : COLOR_LABEL_LIVE_INACTIVE);
+            labelPaint.setColor(spent ? COLOR_LABEL_SPENT : COLOR_LABEL_LIVE);
             labelPaint.setTextSize(labelTextSizeByChamber[index]);
             canvas.drawText(style.getDialLabel(), 0f, labelCenteredBaseline, labelPaint);
             if (spent) {
