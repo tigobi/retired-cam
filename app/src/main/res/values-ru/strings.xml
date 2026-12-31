@@ -161,4 +161,7 @@
     <string name="guide_dismiss">ПОНЯТНО</string>
     <string name="sleep_title">КАМЕРА СПИТ</string>
     <string name="sleep_hint">НАЖМИ, ЧТОБЫ ПРОСНУТЬСЯ</string>
+    <string name="fire_prompt_half_frame">½ (1/2)</string>
+    <string name="half_frame_canceled">Полукадр отменён</string>
+    <string name="cd_cancel_half_frame">Отменить полукадр</string>
 </resources>

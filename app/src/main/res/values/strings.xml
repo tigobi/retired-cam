@@ -159,4 +159,7 @@
     <string name="guide_dismiss">GOT IT</string>
     <string name="sleep_title">CAMERA ASLEEP</string>
     <string name="sleep_hint">TAP TO WAKE</string>
+    <string name="fire_prompt_half_frame">½ (1/2)</string>
+    <string name="half_frame_canceled">Half-frame canceled</string>
+    <string name="cd_cancel_half_frame">Cancel half-frame</string>
 </resources>

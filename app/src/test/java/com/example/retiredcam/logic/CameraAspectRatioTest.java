@@ -32,18 +32,24 @@ public class CameraAspectRatioTest {
     }
 
     @Test
-    public void selectableRatiosCycleFourThreeThreeTwoAndSquareOnly() {
+    public void selectableRatiosCycleFourThreeThreeTwoSquareAndHalfFrame() {
         assertEquals(CameraAspectRatio.RATIO_3_2, CameraAspectRatio.RATIO_4_3.next());
         assertEquals(CameraAspectRatio.RATIO_1_1, CameraAspectRatio.RATIO_3_2.next());
-        assertEquals(CameraAspectRatio.RATIO_4_3, CameraAspectRatio.RATIO_1_1.next());
-        assertEquals(3, CameraAspectRatio.values().length);
+        assertEquals(CameraAspectRatio.HALF_FRAME, CameraAspectRatio.RATIO_1_1.next());
+        assertEquals(CameraAspectRatio.RATIO_4_3, CameraAspectRatio.HALF_FRAME.next());
+        assertEquals(4, CameraAspectRatio.values().length);
         assertEquals("4:3", CameraAspectRatio.RATIO_4_3.getLabel());
         assertEquals("3:2", CameraAspectRatio.RATIO_3_2.getLabel());
         assertEquals("1:1", CameraAspectRatio.RATIO_1_1.getLabel());
+        assertEquals("½", CameraAspectRatio.HALF_FRAME.getLabel());
+        assertEquals(CameraAspectRatio.HALF_FRAME,
+                CameraAspectRatio.fromStoredName(CameraAspectRatio.HALF_FRAME.name()));
         assertEquals(CameraAspectRatio.RATIO_3_2,
                 CameraAspectRatio.fromStoredName(CameraAspectRatio.RATIO_3_2.name()));
         assertEquals(CameraAspectRatio.RATIO_4_3, CameraAspectRatio.fromStoredName("RATIO_16_9"));
         assertEquals(CameraAspectRatio.RATIO_4_3, CameraAspectRatio.fromStoredName(null));
+        assertEquals(new CropMath.CropRect(0, 0, 480, 640),
+                CameraAspectRatio.HALF_FRAME.centerCrop(480, 640));
     }
 
     @Test

@@ -17,12 +17,15 @@ import android.util.Log;
 
 import com.example.retiredcam.logic.BitmapUtils;
 import com.example.retiredcam.logic.CameraAspectRatio;
+import com.example.retiredcam.logic.CropMath;
 import com.example.retiredcam.logic.FilmColorGrade;
 import com.example.retiredcam.logic.FilmStyle;
 import com.example.retiredcam.logic.FrameTransformCalculator;
+import com.example.retiredcam.logic.HalfFrameLayout;
 import com.example.retiredcam.logic.HighlightBloomStyle;
 import com.example.retiredcam.logic.ResolutionPreset;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.util.Objects;
 import java.util.Random;
@@ -35,6 +38,7 @@ import java.util.Random;
 public final class FilmProcessor {
     public static final String LEGACY_CACHE_FILE_NAME = "last_raw_frame.jpg";
     public static final int OUTPUT_JPEG_QUALITY = 84;
+    public static final int HALF_FRAME_JPEG_QUALITY = 95;
     private static final String LEGACY_CACHE_TEMP_FILE_NAME = LEGACY_CACHE_FILE_NAME + ".tmp";
     private static final String TAG = "FilmProcessor";
     private static final float DOUBLE_EXPOSURE_BLEND_ALPHA = 0.82f;
@@ -211,6 +215,159 @@ public final class FilmProcessor {
         }
     }
 
+    /**
+     * Returns whether a JPEG appears landscape after applying its EXIF rotation.
+     */
+    public static boolean isLandscapeJpeg(byte[] jpegBytes, int rotationDegrees) {
+        Objects.requireNonNull(jpegBytes, "jpegBytes");
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.length, bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw new IllegalArgumentException("Unable to decode JPEG bounds");
+        }
+        int rotation = ((rotationDegrees % 360) + 360) % 360;
+        boolean swapsAxes = rotation == 90 || rotation == 270;
+        int rotatedWidth = swapsAxes ? bounds.outHeight : bounds.outWidth;
+        int rotatedHeight = swapsAxes ? bounds.outWidth : bounds.outHeight;
+        return rotatedWidth > rotatedHeight;
+    }
+
+    /**
+     * Processes one captured half-frame into the exact half-slot size for the first half's
+     * orientation. Both full-orientation frames and opposite-orientation second halves are
+     * center-cropped full-bleed into the slot.
+     */
+    public Bitmap processHalfFrameJpeg(byte[] jpegBytes, int rotationDegrees,
+                                       boolean mirrorHorizontally, FilmStyle style,
+                                       ResolutionPreset preset, boolean landscape,
+                                       long captureTimeMillis) {
+        Objects.requireNonNull(jpegBytes, "jpegBytes");
+        Objects.requireNonNull(style, "style");
+        Objects.requireNonNull(preset, "preset");
+        HalfFrameLayout layout = HalfFrameLayout.forPreset(preset, landscape);
+        Bitmap decoded = null;
+        Bitmap framed = null;
+        try {
+            decoded = decodeJpegSubsampled(
+                    jpegBytes, preset, CameraAspectRatio.RATIO_4_3, rotationDegrees);
+            if (style.isDoubleExposure()) {
+                framed = frameBitmapToDimensions(decoded, rotationDegrees, mirrorHorizontally,
+                        layout.getHalfWidth(), layout.getHalfHeight(), null);
+                recycleBitmap(decoded);
+                decoded = null;
+                return renderDoubleExposure(framed, framed);
+            }
+            framed = frameBitmapToDimensions(decoded, rotationDegrees, mirrorHorizontally,
+                    layout.getHalfWidth(), layout.getHalfHeight(), style);
+            recycleBitmap(decoded);
+            decoded = null;
+            Bitmap result = applyOptics(framed, style, captureTimeMillis);
+            framed = null;
+            return result;
+        } finally {
+            recycleBitmap(framed);
+            recycleBitmap(decoded);
+        }
+    }
+
+    /**
+     * Processes the automatic HOLGA 2x burst directly at the half-slot resolution.
+     */
+    public Bitmap processHalfFrameDoubleExposureJpeg(byte[] firstJpeg, int firstRotationDegrees,
+                                                     byte[] secondJpeg, int secondRotationDegrees,
+                                                     boolean mirrorHorizontally,
+                                                     ResolutionPreset preset,
+                                                     boolean landscape) {
+        Objects.requireNonNull(firstJpeg, "firstJpeg");
+        Objects.requireNonNull(secondJpeg, "secondJpeg");
+        Objects.requireNonNull(preset, "preset");
+        HalfFrameLayout layout = HalfFrameLayout.forPreset(preset, landscape);
+        Bitmap firstDecoded = null;
+        Bitmap secondDecoded = null;
+        Bitmap firstFramed = null;
+        Bitmap secondFramed = null;
+        try {
+            firstDecoded = decodeJpegSubsampled(firstJpeg, preset,
+                    CameraAspectRatio.RATIO_4_3, firstRotationDegrees);
+            firstFramed = frameBitmapToDimensions(firstDecoded, firstRotationDegrees,
+                    mirrorHorizontally, layout.getHalfWidth(), layout.getHalfHeight(), null);
+            recycleBitmap(firstDecoded);
+            firstDecoded = null;
+            secondDecoded = decodeJpegSubsampled(secondJpeg, preset,
+                    CameraAspectRatio.RATIO_4_3, secondRotationDegrees);
+            secondFramed = frameBitmapToDimensions(secondDecoded, secondRotationDegrees,
+                    mirrorHorizontally, layout.getHalfWidth(), layout.getHalfHeight(), null);
+            recycleBitmap(secondDecoded);
+            secondDecoded = null;
+            return renderDoubleExposure(firstFramed, secondFramed);
+        } finally {
+            recycleBitmap(secondFramed);
+            recycleBitmap(firstFramed);
+            recycleBitmap(secondDecoded);
+            recycleBitmap(firstDecoded);
+        }
+    }
+
+    /**
+     * Stitches the stored first-half JPEG and the freshly processed second-half bitmap with a
+     * matte center film-gate divider. The returned bitmap is owned by the caller.
+     */
+    public Bitmap stitchHalfFrameDiptych(byte[] firstHalfJpeg, Bitmap secondHalf,
+                                         HalfFrameLayout layout) {
+        Objects.requireNonNull(firstHalfJpeg, "firstHalfJpeg");
+        Objects.requireNonNull(secondHalf, "secondHalf");
+        Objects.requireNonNull(layout, "layout");
+        if (secondHalf.isRecycled()) {
+            throw new IllegalArgumentException("Cannot stitch a recycled second half");
+        }
+        Bitmap firstHalf = BitmapFactory.decodeByteArray(
+                firstHalfJpeg, 0, firstHalfJpeg.length);
+        if (firstHalf == null) {
+            throw new IllegalArgumentException("Unable to decode first half JPEG");
+        }
+        try {
+            if (firstHalf.getWidth() != layout.getHalfWidth()
+                    || firstHalf.getHeight() != layout.getHalfHeight()
+                    || secondHalf.getWidth() != layout.getHalfWidth()
+                    || secondHalf.getHeight() != layout.getHalfHeight()) {
+                throw new IllegalArgumentException("Half dimensions do not match layout");
+            }
+            Bitmap diptych = Bitmap.createBitmap(
+                    layout.getOutputWidth(), layout.getOutputHeight(), Bitmap.Config.ARGB_8888);
+            try {
+                Canvas canvas = new Canvas(diptych);
+                canvas.drawColor(0xFF0E0E0E);
+                Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG
+                        | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
+                canvas.drawBitmap(firstHalf, 0f, 0f, paint);
+                canvas.drawBitmap(secondHalf,
+                        (float) layout.getSecondHalfLeft(),
+                        (float) layout.getSecondHalfTop(), paint);
+                return diptych;
+            } catch (RuntimeException error) {
+                if (!diptych.isRecycled()) {
+                    diptych.recycle();
+                }
+                throw error;
+            }
+        } finally {
+            recycleBitmap(firstHalf);
+        }
+    }
+
+    public static byte[] encodeJpeg(Bitmap bitmap, int quality) {
+        Objects.requireNonNull(bitmap, "bitmap");
+        if (bitmap.isRecycled()) {
+            throw new IllegalArgumentException("Cannot encode a recycled bitmap");
+        }
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, quality, output)) {
+            throw new IllegalStateException("JPEG compression failed");
+        }
+        return output.toByteArray();
+    }
+
     private Bitmap decodeJpegSubsampled(byte[] jpegBytes, ResolutionPreset preset,
                                         CameraAspectRatio aspectRatio, int rotationDegrees) {
         BitmapFactory.Options bounds = new BitmapFactory.Options();
@@ -300,6 +457,40 @@ public final class FilmProcessor {
         Bitmap framed = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(framed);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
+        if (colorStyle != null && !colorStyle.isDoubleExposure()) {
+            paint.setColorFilter(baseColorFilter(colorStyle));
+        }
+        canvas.drawBitmap(source, matrix, paint);
+        return framed;
+    }
+
+    private Bitmap frameBitmapToDimensions(Bitmap source, int rotationDegrees,
+                                           boolean mirrorHorizontally, int outW, int outH,
+                                           FilmStyle colorStyle) {
+        int rawWidth = source.getWidth();
+        int rawHeight = source.getHeight();
+        int rotation = ((rotationDegrees % 360) + 360) % 360;
+        boolean swapsAxes = rotation == 90 || rotation == 270;
+        int rotatedWidth = swapsAxes ? rawHeight : rawWidth;
+        int rotatedHeight = swapsAxes ? rawWidth : rawHeight;
+        CropMath.CropRect crop = HalfFrameLayout.centerCrop(
+                rotatedWidth, rotatedHeight, outW, outH);
+        float scale = Math.max((float) outW / crop.getWidth(),
+                (float) outH / crop.getHeight());
+
+        Matrix matrix = new Matrix();
+        matrix.postTranslate(-rawWidth * 0.5f, -rawHeight * 0.5f);
+        matrix.postRotate(rotation);
+        matrix.postScale(scale, scale);
+        matrix.postTranslate(outW * 0.5f, outH * 0.5f);
+        if (mirrorHorizontally) {
+            matrix.postScale(-1f, 1f, outW * 0.5f, outH * 0.5f);
+        }
+
+        Bitmap framed = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(framed);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG
+                | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
         if (colorStyle != null && !colorStyle.isDoubleExposure()) {
             paint.setColorFilter(baseColorFilter(colorStyle));
         }

@@ -14,8 +14,8 @@ import com.example.retiredcam.logic.CameraAspectRatio;
 
 /**
  * Flat matte framing mask over the 3:4 preview. Side bars preview 3:2 portrait crops;
- * top/bottom bars preview 1:1; 4:3 uses the full frame. Transitions run in 110ms without rebinding
- * CameraX.
+ * top/bottom bars preview 1:1; 4:3 and ½ use the full frame. Transitions run in 110ms without
+ * rebinding CameraX.
  */
 public class AspectMaskView extends View {
     private static final long TRANSITION_MS = 110L;
@@ -78,6 +78,7 @@ public class AspectMaskView extends View {
                 targetBottom = 0.875f;
                 break;
             case RATIO_4_3:
+            case HALF_FRAME:
             default:
                 targetLeft = 0f;
                 targetTop = 0f;
@@ -85,7 +86,8 @@ public class AspectMaskView extends View {
                 targetBottom = 1f;
                 break;
         }
-        targetFullFrame = ratio == CameraAspectRatio.RATIO_4_3;
+        targetFullFrame = ratio == CameraAspectRatio.RATIO_4_3
+                || ratio == CameraAspectRatio.HALF_FRAME;
         if (animator != null) {
             ValueAnimator previous = animator;
             animator = null;

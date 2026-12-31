@@ -100,6 +100,8 @@ import com.example.retiredcam.logic.FilmColorGrade;
 import com.example.retiredcam.logic.FilmStyle;
 import com.example.retiredcam.logic.FlashController;
 import com.example.retiredcam.logic.FocalLengthMapper;
+import com.example.retiredcam.logic.HalfFrameLayout;
+import com.example.retiredcam.logic.HalfFrameSession;
 import com.example.retiredcam.logic.IdleSleepController;
 import com.example.retiredcam.logic.ResolutionPreset;
 import com.example.retiredcam.logic.ZoomRestoreState;
@@ -157,6 +159,9 @@ public class MainActivity extends AppCompatActivity {
 
     private View rootView;
     private View sleepOverlay;
+    private View halfFrameChip;
+    private ImageView halfFramePreview;
+    private Bitmap halfFrameThumbnail;
     private PreviewView previewView;
     private View shutterFlash;
     private View screenFlashOverlay;
@@ -195,6 +200,7 @@ public class MainActivity extends AppCompatActivity {
     private final ColorFilter[] previewFilters = new ColorFilter[FilmStyle.values().length];
     private PreviewRenderEffectCache previewRenderEffectCache;
     private final AutoBurstController autoBurstController = new AutoBurstController();
+    private final HalfFrameSession halfFrameSession = new HalfFrameSession();
     private final DeviceOrientationMapper orientationMapper = new DeviceOrientationMapper();
     private final AtomicInteger pendingCaptureJobs = new AtomicInteger();
     private final FlashController flashController = new FlashController();
@@ -592,6 +598,10 @@ public class MainActivity extends AppCompatActivity {
         hudAspectRatio = findViewById(R.id.hudAspectRatio);
         previewVignette = findViewById(R.id.previewVignette);
         aspectMaskView = findViewById(R.id.aspectMaskView);
+        halfFrameChip = findViewById(R.id.halfFrameChip);
+        halfFramePreview = findViewById(R.id.halfFramePreview);
+        TextView halfFrameCancel = findViewById(R.id.halfFrameCancel);
+        halfFrameCancel.setOnClickListener(v -> cancelHalfFrame(true));
         drumModeToggle = findViewById(R.id.drumModeToggle);
         autoModeLabel = findViewById(R.id.autoModeLabel);
         lockModeLabel = findViewById(R.id.lockModeLabel);
@@ -797,6 +807,10 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         cancelPendingAutoBurst();
+        if (aspectRatio == CameraAspectRatio.HALF_FRAME
+                && halfFrameSession.hasFirstHalf()) {
+            cancelHalfFrame(true);
+        }
         aspectRatio = aspectRatio.next();
         statePrefs.edit().putString(KEY_ASPECT_RATIO, aspectRatio.name()).apply();
         updateAspectRatioUi();
@@ -1002,12 +1016,20 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         if (autoBurstController.isBurstInProgress()) {
+            firePromptText.setTextColor(getColor(R.color.fg));
             firePromptText.setText(R.string.fire_prompt_auto_double);
             fireArrow.setVisibility(View.GONE);
             startDoubleExposureFirePromptPulse();
             return;
         }
         stopDoubleExposureFirePromptPulse();
+        if (halfFrameSession.hasFirstHalf()) {
+            firePromptText.setTextColor(getColor(R.color.accent));
+            firePromptText.setText(R.string.fire_prompt_half_frame);
+            fireArrow.setVisibility(View.GONE);
+            return;
+        }
+        firePromptText.setTextColor(getColor(R.color.fg));
         if (!hasFiredShot) {
             firePromptText.setText(R.string.fire_prompt);
             fireArrow.setVisibility(View.VISIBLE);
@@ -2039,6 +2061,10 @@ public class MainActivity extends AppCompatActivity {
                             finishCaptureWithError(R.string.capture_failed, captureToken);
                             return;
                         }
+                        if (request.aspectRatio == CameraAspectRatio.HALF_FRAME) {
+                            startHalfFrameCaptureProcessing(frame, request);
+                            return;
+                        }
                         releaseCaptureLock(captureToken);
                         if (!enqueueJpegJob(() -> processCapturedJpeg(frame, request))) {
                             finishCaptureWithError(R.string.processing_failed, captureToken);
@@ -2099,6 +2125,17 @@ public class MainActivity extends AppCompatActivity {
                         chamberManager.advanceAfterShot(drumLocked);
                         if (!drumLocked) {
                             revolverView.advanceOneChamber();
+                        }
+                        if (request.aspectRatio == CameraAspectRatio.HALF_FRAME) {
+                            updateFirePrompt();
+                            if (firstFrame == null) {
+                                finishCaptureWithError(
+                                        R.string.processing_failed, request.captureToken);
+                                return;
+                            }
+                            startHalfFrameAutoDoubleProcessing(
+                                    firstFrame, secondFrame, request);
+                            return;
                         }
                         releaseCaptureLock(request.captureToken);
                         updateFirePrompt();
@@ -2274,6 +2311,187 @@ public class MainActivity extends AppCompatActivity {
                 .start();
     }
 
+    private void startHalfFrameCaptureProcessing(JpegFrame frame, CaptureRequest request) {
+        if (halfFrameSession.hasFirstHalf()) {
+            HalfFrameSession.Half firstHalf = takeArmedHalfFrameForSecondShot();
+            if (!enqueueJpegJob(() -> processHalfFrameSecond(frame, firstHalf, request))) {
+                finishCaptureWithError(R.string.processing_failed, request.captureToken);
+            }
+        } else {
+            if (!enqueueJpegJob(() -> processHalfFrameFirst(frame, request))) {
+                finishCaptureWithError(R.string.processing_failed, request.captureToken);
+            }
+        }
+    }
+
+    private void startHalfFrameAutoDoubleProcessing(JpegFrame firstFrame, JpegFrame secondFrame,
+                                                    CaptureRequest request) {
+        HalfFrameSession.Half existingFirst = halfFrameSession.hasFirstHalf()
+                ? takeArmedHalfFrameForSecondShot() : null;
+        if (!enqueueJpegJob(() -> processHalfFrameAutoDouble(
+                firstFrame, secondFrame, existingFirst, request))) {
+            finishCaptureWithError(R.string.processing_failed, request.captureToken);
+        }
+    }
+
+    private void processHalfFrameFirst(JpegFrame frame, CaptureRequest request) {
+        Bitmap half = null;
+        Bitmap thumbnail = null;
+        try {
+            boolean landscape = FilmProcessor.isLandscapeJpeg(
+                    frame.bytes, frame.rotationDegrees);
+            half = filmProcessor.processHalfFrameJpeg(
+                    frame.bytes, frame.rotationDegrees, request.mirrorHorizontally,
+                    request.style, request.preset, landscape, request.captureTimeMillis);
+            final int width = half.getWidth();
+            final int height = half.getHeight();
+            byte[] jpegBytes = FilmProcessor.encodeJpeg(
+                    half, FilmProcessor.HALF_FRAME_JPEG_QUALITY);
+            thumbnail = createThumbnail(half);
+            final Bitmap readyThumbnail = thumbnail;
+            thumbnail = null;
+            runOnUiThread(() -> onHalfFrameFirstReady(
+                    jpegBytes, width, height, landscape, request.style,
+                    readyThumbnail, request.captureToken));
+        } catch (RuntimeException error) {
+            Log.e(TAG, "Unable to process first half-frame", error);
+            postCaptureError(R.string.processing_failed, request.captureToken);
+        } finally {
+            recycleBitmap(half);
+            recycleBitmap(thumbnail);
+        }
+    }
+
+    private void processHalfFrameAutoDouble(JpegFrame firstFrame, JpegFrame secondFrame,
+                                            HalfFrameSession.Half existingFirst,
+                                            CaptureRequest request) {
+        Bitmap half = null;
+        Bitmap diptych = null;
+        Bitmap thumbnail = null;
+        try {
+            boolean landscape = existingFirst != null
+                    ? existingFirst.isLandscape()
+                    : FilmProcessor.isLandscapeJpeg(firstFrame.bytes, firstFrame.rotationDegrees);
+            half = filmProcessor.processHalfFrameDoubleExposureJpeg(
+                    firstFrame.bytes, firstFrame.rotationDegrees,
+                    secondFrame.bytes, secondFrame.rotationDegrees,
+                    request.mirrorHorizontally, request.preset, landscape);
+            if (existingFirst == null) {
+                final int width = half.getWidth();
+                final int height = half.getHeight();
+                byte[] jpegBytes = FilmProcessor.encodeJpeg(
+                        half, FilmProcessor.HALF_FRAME_JPEG_QUALITY);
+                thumbnail = createThumbnail(half);
+                final Bitmap readyThumbnail = thumbnail;
+                thumbnail = null;
+                runOnUiThread(() -> onHalfFrameFirstReady(
+                        jpegBytes, width, height, landscape, FilmStyle.HOLGA_2X,
+                        readyThumbnail, request.captureToken));
+                return;
+            }
+            HalfFrameLayout layout = HalfFrameLayout.forPreset(request.preset, landscape);
+            diptych = filmProcessor.stitchHalfFrameDiptych(
+                    existingFirst.getJpegBytes(), half, layout);
+            String model = halfFrameExifModel(existingFirst.getStyle(), FilmStyle.HOLGA_2X);
+            deliverProcessed(diptych, FilmStyle.HOLGA_2X.name(), model,
+                    FilmStyle.HOLGA_2X, request, request.captureToken);
+        } catch (IOException error) {
+            Log.e(TAG, "Unable to save half-frame diptych", error);
+            postCaptureError(R.string.save_failed, request.captureToken);
+        } catch (RuntimeException error) {
+            Log.e(TAG, "Unable to process half-frame double exposure", error);
+            postCaptureError(R.string.processing_failed, request.captureToken);
+        } finally {
+            recycleBitmap(thumbnail);
+            recycleBitmap(diptych);
+            recycleBitmap(half);
+        }
+    }
+
+    private void processHalfFrameSecond(JpegFrame frame, HalfFrameSession.Half firstHalf,
+                                        CaptureRequest request) {
+        Bitmap secondHalf = null;
+        Bitmap diptych = null;
+        try {
+            if (firstHalf == null) {
+                throw new IllegalStateException("Missing armed first half");
+            }
+            HalfFrameLayout layout = HalfFrameLayout.forPreset(
+                    request.preset, firstHalf.isLandscape());
+            secondHalf = filmProcessor.processHalfFrameJpeg(
+                    frame.bytes, frame.rotationDegrees, request.mirrorHorizontally,
+                    request.style, request.preset, firstHalf.isLandscape(),
+                    request.captureTimeMillis);
+            diptych = filmProcessor.stitchHalfFrameDiptych(
+                    firstHalf.getJpegBytes(), secondHalf, layout);
+            String model = halfFrameExifModel(firstHalf.getStyle(), request.style);
+            deliverProcessed(diptych, request.style.name(), model,
+                    request.style, request, request.captureToken);
+        } catch (IOException error) {
+            Log.e(TAG, "Unable to save half-frame diptych", error);
+            postCaptureError(R.string.save_failed, request.captureToken);
+        } catch (RuntimeException error) {
+            Log.e(TAG, "Unable to process second half-frame", error);
+            postCaptureError(R.string.processing_failed, request.captureToken);
+        } finally {
+            recycleBitmap(diptych);
+            recycleBitmap(secondHalf);
+        }
+    }
+
+    private void onHalfFrameFirstReady(byte[] jpegBytes, int width, int height,
+                                       boolean landscape, FilmStyle style,
+                                       Bitmap thumbnail, int captureToken) {
+        if (isDestroyed() || captureToken != captureGeneration) {
+            recycleBitmap(thumbnail);
+            return;
+        }
+        halfFrameSession.armFirstHalf(jpegBytes, width, height, landscape, style);
+        recycleBitmap(halfFrameThumbnail);
+        halfFrameThumbnail = thumbnail;
+        halfFramePreview.setImageBitmap(thumbnail);
+        halfFrameChip.setVisibility(View.VISIBLE);
+        updateFirePrompt();
+        releaseCaptureLock(captureToken);
+    }
+
+    private HalfFrameSession.Half takeArmedHalfFrameForSecondShot() {
+        HalfFrameSession.Half firstHalf = halfFrameSession.consumeFirstHalf();
+        clearHalfFramePresentation();
+        return firstHalf;
+    }
+
+    private void cancelHalfFrame(boolean showToast) {
+        if (showToast && isCapturing) {
+            return;
+        }
+        boolean hadArmedHalf = halfFrameSession.hasFirstHalf();
+        halfFrameSession.clear();
+        clearHalfFramePresentation();
+        if (showToast && hadArmedHalf) {
+            Toast.makeText(this, R.string.half_frame_canceled, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void clearHalfFramePresentation() {
+        recycleBitmap(halfFrameThumbnail);
+        halfFrameThumbnail = null;
+        if (halfFramePreview != null) {
+            halfFramePreview.setImageDrawable(null);
+        }
+        if (halfFrameChip != null) {
+            halfFrameChip.setVisibility(View.GONE);
+        }
+        updateFirePrompt();
+    }
+
+    private static String halfFrameExifModel(FilmStyle firstStyle, FilmStyle secondStyle) {
+        if (firstStyle == secondStyle) {
+            return "RetiredCam Half-Frame";
+        }
+        return "RetiredCam " + firstStyle.getHudName() + " + " + secondStyle.getHudName();
+    }
+
     private void processCapturedJpeg(JpegFrame frame, CaptureRequest request) {
         Bitmap processed = null;
         try {
@@ -2315,17 +2533,33 @@ public class MainActivity extends AppCompatActivity {
 
     private void deliverProcessed(Bitmap processed, FilmStyle style, CaptureRequest request)
             throws IOException {
+        deliverProcessed(processed, style.name(), style.getExifCameraModel(), style, request, 0);
+    }
+
+    private void deliverProcessed(Bitmap processed, String styleTag, String exifModel,
+                                  FilmStyle style, CaptureRequest request,
+                                  int releaseCaptureTokenAfterSave) throws IOException {
         if (request.intoRoll) {
-            rollStore.saveFrame(processed, style.name(), request.captureTimeMillis,
-                    style.getExifCameraModel(), request.focalLengthMm);
+            rollStore.saveFrame(processed, styleTag, request.captureTimeMillis,
+                    exifModel, request.focalLengthMm);
             final int updatedCount = rollStore.count();
-            runOnUiThread(() -> onRollFrameSaved(updatedCount));
+            runOnUiThread(() -> {
+                if (releaseCaptureTokenAfterSave != 0) {
+                    releaseCaptureLock(releaseCaptureTokenAfterSave);
+                }
+                onRollFrameSaved(updatedCount);
+            });
             return;
         }
-        MediaStoreSaver.saveTagged(getApplicationContext(), processed, style.name(),
-                request.captureTimeMillis, style.getExifCameraModel(), request.focalLengthMm);
+        MediaStoreSaver.saveTagged(getApplicationContext(), processed, styleTag,
+                request.captureTimeMillis, exifModel, request.focalLengthMm);
         final Bitmap thumbnail = createThumbnail(processed);
-        runOnUiThread(() -> onPhotoSaved(thumbnail, style));
+        runOnUiThread(() -> {
+            if (releaseCaptureTokenAfterSave != 0) {
+                releaseCaptureLock(releaseCaptureTokenAfterSave);
+            }
+            onPhotoSaved(thumbnail, style);
+        });
     }
 
     private static Bitmap createThumbnail(Bitmap source) {
@@ -2460,6 +2694,9 @@ public class MainActivity extends AppCompatActivity {
         }
         if (isCapturing) {
             return;
+        }
+        if (halfFrameSession.hasFirstHalf()) {
+            cancelHalfFrame(true);
         }
         chamberManager.shuffle(random);
         revolverView.setChamberStyles(chamberManager.getChambers());
@@ -2657,6 +2894,12 @@ public class MainActivity extends AppCompatActivity {
     protected void onDestroy() {
         activityResumed = false;
         captureGeneration++;
+        halfFrameSession.clear();
+        if (halfFramePreview != null) {
+            halfFramePreview.setImageDrawable(null);
+        }
+        recycleBitmap(halfFrameThumbnail);
+        halfFrameThumbnail = null;
         mainHandler.removeCallbacks(idleSleepRunnable);
         releaseScreenFlashForBackground();
         hideEvStepper();

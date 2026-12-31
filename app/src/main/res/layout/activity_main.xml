@@ -437,6 +437,69 @@
         </FrameLayout>
 
         <FrameLayout
+            android:id="@+id/halfFrameChipLayer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clickable="false"
+            android:focusable="false"
+            android:importantForAccessibility="no">
+
+            <LinearLayout
+                android:id="@+id/halfFrameChip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|start"
+                android:layout_margin="8dp"
+                android:background="@drawable/bg_control"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="2dp"
+                android:visibility="gone">
+
+                <FrameLayout
+                    android:layout_width="44dp"
+                    android:layout_height="56dp"
+                    android:background="@drawable/bg_half_frame_preview">
+
+                    <ImageView
+                        android:id="@+id/halfFramePreview"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:importantForAccessibility="no"
+                        android:scaleType="centerCrop" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="bottom|end"
+                        android:fontFamily="monospace"
+                        android:includeFontPadding="false"
+                        android:paddingEnd="3dp"
+                        android:paddingBottom="2dp"
+                        android:text="1/2"
+                        android:textColor="@color/accent"
+                        android:textSize="9sp"
+                        android:textStyle="bold"
+                        tools:ignore="HardcodedText" />
+                </FrameLayout>
+
+                <TextView
+                    android:id="@+id/halfFrameCancel"
+                    android:layout_width="24dp"
+                    android:layout_height="56dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="@string/cd_cancel_half_frame"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="×"
+                    android:textColor="@color/fg"
+                    android:textSize="18sp"
+                    tools:ignore="HardcodedText" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <FrameLayout
             android:id="@+id/badgeLayer"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
