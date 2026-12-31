@@ -22,20 +22,27 @@
         android:fillColor="#3A3A40"
         android:pathData="M54,52.8 A1.2,1.2 0 1 1 54,55.2 A1.2,1.2 0 1 1 54,52.8 Z" />
 
-    <!-- 12 o'clock active chamber: flat orange ring and subtle core dot. -->
+    <!-- 12 o'clock active chamber: matte brass cartridge head with primer in a flat orange ring. -->
     <path
-        android:fillColor="#0B0B0D"
+        android:fillColor="#A88F5D"
         android:pathData="M54,33.2 A5.3,5.3 0 1 1 54,43.8 A5.3,5.3 0 1 1 54,33.2 Z"
-        android:strokeColor="#2C2C30"
-        android:strokeWidth="1" />
+        android:strokeColor="#6B5B3F"
+        android:strokeWidth="0.9" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,34.5 A4,4 0 1 1 54,42.5 A4,4 0 1 1 54,34.5 Z"
+        android:strokeColor="#40372A"
+        android:strokeWidth="0.9" />
+    <path
+        android:fillColor="#1E1C19"
+        android:pathData="M54,36.6 A1.9,1.9 0 1 1 54,40.4 A1.9,1.9 0 1 1 54,36.6 Z"
+        android:strokeColor="#8A7957"
+        android:strokeWidth="0.8" />
     <path
         android:fillColor="#00000000"
         android:pathData="M54,31.9 A6.6,6.6 0 1 1 54,45.1 A6.6,6.6 0 1 1 54,31.9 Z"
         android:strokeColor="#FF6B00"
         android:strokeWidth="1.6" />
-    <path
-        android:fillColor="#FF6B00"
-        android:pathData="M54,36.7 A1.8,1.8 0 1 1 54,40.3 A1.8,1.8 0 1 1 54,36.7 Z" />
 
     <!-- Five crisp circular dark chambers. -->
     <group
