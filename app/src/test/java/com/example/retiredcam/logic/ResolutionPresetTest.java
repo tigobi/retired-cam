@@ -37,16 +37,17 @@ public class ResolutionPresetTest {
     }
 
     @Test
-    public void cyclesInOrderAndFallsBackTo480pForUnknownStoredName() {
+    public void cyclesInOrderAndFallsBackTo720pForUnknownStoredName() {
         assertSame(ResolutionPreset.P720, ResolutionPreset.P480.next());
         assertSame(ResolutionPreset.P1080, ResolutionPreset.P480.next().next());
         assertSame(ResolutionPreset.P1080, ResolutionPreset.P720.next());
         assertSame(ResolutionPreset.P480, ResolutionPreset.P1080.next());
 
-        assertSame(ResolutionPreset.P480, ResolutionPreset.fromStoredName(null));
-        assertSame(ResolutionPreset.P480, ResolutionPreset.fromStoredName(""));
-        assertSame(ResolutionPreset.P480, ResolutionPreset.fromStoredName("4K"));
+        assertSame(ResolutionPreset.P720, ResolutionPreset.fromStoredName(null));
+        assertSame(ResolutionPreset.P720, ResolutionPreset.fromStoredName(""));
+        assertSame(ResolutionPreset.P720, ResolutionPreset.fromStoredName("4K"));
         assertSame(ResolutionPreset.P720, ResolutionPreset.fromStoredName("P720"));
         assertSame(ResolutionPreset.P1080, ResolutionPreset.fromStoredName("P1080"));
+        assertSame(ResolutionPreset.P480, ResolutionPreset.fromStoredName("P480"));
     }
 }

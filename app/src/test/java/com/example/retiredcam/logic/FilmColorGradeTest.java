@@ -66,6 +66,27 @@ public class FilmColorGradeTest {
     }
 
     @Test
+    public void cine800THasStrongerCoolBlueOverRedSeparationThanCcd2005() {
+        float[] cine = FilmColorGrade.captureMatrix(FilmStyle.CINE_800T);
+        float[] ccd = FilmColorGrade.captureMatrix(FilmStyle.CCD_2005);
+        float[] cineBlack = apply(cine, 0, 0, 0);
+        float[] ccdBlack = apply(ccd, 0, 0, 0);
+        float[] cineMid = apply(cine, 128, 128, 128);
+        float[] ccdMid = apply(ccd, 128, 128, 128);
+
+        assertTrue("CINE shadow floor sits deep in cyan-teal",
+                cineBlack[2] >= 10f && cineBlack[2] > cineBlack[0] + 10f
+                        && cineBlack[1] > cineBlack[0]);
+        assertTrue("CINE blue-over-red separation stronger than CCD in shadows",
+                (cineBlack[2] - cineBlack[0]) > (ccdBlack[2] - ccdBlack[0]) + 8f);
+        assertTrue("CINE midtones are strongly cool teal",
+                cineMid[2] > cineMid[1] && cineMid[1] > cineMid[0]
+                        && cineMid[2] - cineMid[0] > 50f);
+        assertTrue("CINE midtone blue-over-red separation exceeds CCD by 30+",
+                (cineMid[2] - cineMid[0]) > (ccdMid[2] - ccdMid[0]) + 30f);
+    }
+
+    @Test
     public void holgaUsesDedicatedCaptureGradeAndPreviewCrossProcessRemainsDistinct() {
         float[] capture = FilmColorGrade.captureMatrix(FilmStyle.HOLGA_2X);
         float[] identity = {1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0};

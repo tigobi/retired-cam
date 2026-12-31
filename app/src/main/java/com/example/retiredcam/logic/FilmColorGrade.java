@@ -55,12 +55,9 @@ public final class FilmColorGrade {
                         baseOffset + 14f, baseOffset + 28f, baseOffset + 26f);
             }
             case CINE_800T: {
-                float contrast = 1.18f;
-                float baseOffset = 128f * (1f - contrast);
-                return build(1.04f, 1.01f, 0.94f, 1.08f, contrast,
-                        baseOffset,
-                        baseOffset + 0.025f * 255f,
-                        baseOffset + 0.065f * 255f);
+                // Tungsten-balanced night cinema: cool blue-teal shadows and clean warm highlights.
+                return build(0.90f, 1.02f, 1.18f, 1.08f, 1.18f,
+                        -10f, 2f, 14f);
             }
             case CCD_2005: {
                 float contrast = 1.20f;

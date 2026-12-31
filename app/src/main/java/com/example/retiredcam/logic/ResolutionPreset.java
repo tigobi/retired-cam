@@ -59,6 +59,6 @@ public enum ResolutionPreset {
                 }
             }
         }
-        return P480;
+        return P720;
     }
 }

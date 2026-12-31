@@ -277,7 +277,7 @@ public class MainActivity extends AppCompatActivity {
     private int badgeToken;
     private Runnable pendingBadgeHide;
 
-    private ResolutionPreset resolutionPreset = ResolutionPreset.P480;
+    private ResolutionPreset resolutionPreset = ResolutionPreset.P720;
     private CameraAspectRatio aspectRatio = CameraAspectRatio.RATIO_4_3;
     private Dialog guideDialog;
     private boolean deferCameraUntilGuideDismissed;

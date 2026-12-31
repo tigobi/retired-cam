@@ -19,6 +19,7 @@ import android.util.Log;
 import com.example.retiredcam.logic.BitmapUtils;
 import com.example.retiredcam.logic.CameraAspectRatio;
 import com.example.retiredcam.logic.CropMath;
+import com.example.retiredcam.logic.DoubleExposureBlend;
 import com.example.retiredcam.logic.FilmColorGrade;
 import com.example.retiredcam.logic.FilmStyle;
 import com.example.retiredcam.logic.FrameTransformCalculator;
@@ -44,7 +45,7 @@ public final class FilmProcessor {
     public static final int HALF_FRAME_JPEG_QUALITY = 95;
     private static final String LEGACY_CACHE_TEMP_FILE_NAME = LEGACY_CACHE_FILE_NAME + ".tmp";
     private static final String TAG = "FilmProcessor";
-    private static final float DOUBLE_EXPOSURE_BLEND_ALPHA = 0.82f;
+    static final float DOUBLE_EXPOSURE_GAIN = DoubleExposureBlend.DOUBLE_EXPOSURE_GAIN;
     private static final int GRAIN_TILE_SIZE = 256;
     private static final int BLOOM_PASS1_MAX_DIMENSION = 140;
     private static final int BLOOM_PASS2_MAX_DIMENSION = 56;
@@ -910,24 +911,36 @@ public final class FilmProcessor {
     private Bitmap renderDoubleExposure(Bitmap firstRaw, Bitmap secondRaw) {
         int width = firstRaw.getWidth();
         int height = firstRaw.getHeight();
-        Bitmap output = firstRaw.copy(Bitmap.Config.ARGB_8888, true);
-        if (output == null) {
-            throw new IllegalStateException("Unable to allocate double-exposure output");
-        }
+        Bitmap output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         try {
             Canvas canvas = new Canvas(output);
-            Paint screen = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
-            screen.setAlpha(Math.round(DOUBLE_EXPOSURE_BLEND_ALPHA * 255f));
-            screen.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SCREEN));
-            // The pair is framed as one composition: clean registered SCREEN blend.
-            canvas.drawBitmap(secondRaw, 0f, 0f, screen);
+            float gain = DOUBLE_EXPOSURE_GAIN;
+            ColorMatrix gainMatrix = new ColorMatrix(new float[]{
+                    gain, 0f, 0f, 0f, 0f,
+                    0f, gain, 0f, 0f, 0f,
+                    0f, 0f, gain, 0f, 0f,
+                    0f, 0f, 0f, 1f, 0f
+            });
+            ColorMatrixColorFilter underexpose = new ColorMatrixColorFilter(gainMatrix);
+            Paint firstPaint = new Paint(
+                    Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
+            firstPaint.setColorFilter(underexpose);
+            canvas.drawBitmap(firstRaw, 0f, 0f, firstPaint);
+
+            Paint secondPaint = new Paint(firstPaint);
+            secondPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SCREEN));
+            // Both registered exposures are underexposed by 0.68 before SCREEN so static
+            // highlights retain color headroom instead of clipping to flat white.
+            canvas.drawBitmap(secondRaw, 0f, 0f, secondPaint);
 
             applyHolgaGradeInPlace(output);
             applyGrain(output, 0.050f, false);
             drawHolgaEdgeLeak(canvas, width, height);
             return output;
         } catch (RuntimeException error) {
-            output.recycle();
+            if (!output.isRecycled()) {
+                output.recycle();
+            }
             throw error;
         }
     }

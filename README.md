@@ -5,7 +5,7 @@ Minimalist industrial retro film camera for Android built around a tactile 6-cha
 ![Platform](https://img.shields.io/badge/Android-API%2029%2B-141416?style=flat-square&labelColor=0E0E0E&color=FF6B00)
 ![Language](https://img.shields.io/badge/Java-Pure%20Views-141416?style=flat-square&labelColor=0E0E0E&color=2C2C32)
 ![CameraX](https://img.shields.io/badge/CameraX-1.7.0-141416?style=flat-square&labelColor=0E0E0E&color=2C2C32)
-![Tests](https://img.shields.io/badge/JUnit-140%20passing-141416?style=flat-square&labelColor=0E0E0E&color=2C2C32)
+![Tests](https://img.shields.io/badge/JUnit-144%20passing-141416?style=flat-square&labelColor=0E0E0E&color=2C2C32)
 
 > **Zero external graphics, font, or audio assets.** All color grading, highlight bloom/halation, film grain, 7-segment LED and 5×7 dot-matrix date stamps, icons, and mechanical shutter/drum sounds are rendered procedurally using Android APIs.
 
@@ -32,7 +32,7 @@ Each chamber has a distinct color-coded metallic/enamel cartridge rim that dims 
 * **Tactile Revolver Drum (`RevolverCylinderView`):** Physics-based spin inertia, tap-to-chamber selection, synthesized mechanical clicks, and a tappable center hub to shuffle chambers and reset spent primers.
 * **`AUTO | LOCK` Drum Modes:** `AUTO` advances clockwise by one chamber after each shot; `LOCK` keeps the current stock fixed for rapid series while still allowing manual spins or taps anytime.
 * **Independent Format & Smooth Manual Zoom:**
-  * Top-bar resolution (`480P`, `720P`, `1080P`) and aspect ratio (`4:3`, `3:2`, `1:1`, `½`) toggles operate independently of the film drum. Aspect/framing changes rebind the preview mask without rebinding CameraX; changing capture resolution rebinds the camera use cases.
+  * Top-bar resolution (`480P`, `720P` default, `1080P`) and aspect ratio (`4:3`, `3:2`, `1:1`, `½`) toggles operate independently of the film drum. Aspect/framing changes rebind the preview mask without rebinding CameraX; changing capture resolution rebinds the camera use cases.
   * Smooth 160ms animated manual zoom cycles through the lens's native focal length, `35MM`, and `50MM` when the camera supports them, with state restoration across `CameraState.Type.OPEN` and gallery navigation.
 * **Half-Frame (`½`) Diptych Mode:** Captures two consecutive frames separated by a matte `#0E0E0E` film-gate divider (horizontal diptych for portrait halves, vertical diptych for landscape halves). Displays an armed `1/2` preview chip with one-tap cancel and supports pairing two different film stocks in `AUTO` mode.
 * **Orientation-Aware Landscape Capture:** Portrait-locked `Activity` prevents CameraX black-screen restarts; hysteresis-based `OrientationEventListener` updates `ImageCapture` target rotation and smoothly counter-rotates HUD controls and cartridge codes (`180ms`).
