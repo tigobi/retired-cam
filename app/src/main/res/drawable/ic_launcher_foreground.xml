@@ -44,55 +44,30 @@
         android:strokeColor="#FF6B00"
         android:strokeWidth="1.6" />
 
-    <!-- Five crisp circular dark chambers. -->
-    <group
-        android:pivotX="54"
-        android:pivotY="54"
-        android:rotation="60">
-        <path
-            android:fillColor="#0B0B0D"
-            android:pathData="M54,33.2 A5.3,5.3 0 1 1 54,43.8 A5.3,5.3 0 1 1 54,33.2 Z"
-            android:strokeColor="#2C2C30"
-            android:strokeWidth="1" />
-    </group>
-    <group
-        android:pivotX="54"
-        android:pivotY="54"
-        android:rotation="120">
-        <path
-            android:fillColor="#0B0B0D"
-            android:pathData="M54,33.2 A5.3,5.3 0 1 1 54,43.8 A5.3,5.3 0 1 1 54,33.2 Z"
-            android:strokeColor="#2C2C30"
-            android:strokeWidth="1" />
-    </group>
-    <group
-        android:pivotX="54"
-        android:pivotY="54"
-        android:rotation="180">
-        <path
-            android:fillColor="#0B0B0D"
-            android:pathData="M54,33.2 A5.3,5.3 0 1 1 54,43.8 A5.3,5.3 0 1 1 54,33.2 Z"
-            android:strokeColor="#2C2C30"
-            android:strokeWidth="1" />
-    </group>
-    <group
-        android:pivotX="54"
-        android:pivotY="54"
-        android:rotation="240">
-        <path
-            android:fillColor="#0B0B0D"
-            android:pathData="M54,33.2 A5.3,5.3 0 1 1 54,43.8 A5.3,5.3 0 1 1 54,33.2 Z"
-            android:strokeColor="#2C2C30"
-            android:strokeWidth="1" />
-    </group>
-    <group
-        android:pivotX="54"
-        android:pivotY="54"
-        android:rotation="300">
-        <path
-            android:fillColor="#0B0B0D"
-            android:pathData="M54,33.2 A5.3,5.3 0 1 1 54,43.8 A5.3,5.3 0 1 1 54,33.2 Z"
-            android:strokeColor="#2C2C30"
-            android:strokeWidth="1" />
-    </group>
+    <!-- Five crisp circular dark chambers, evenly spaced on radius 15.5 around the hub. -->
+    <path
+        android:fillColor="#0B0B0D"
+        android:pathData="M67.423,40.95 A5.3,5.3 0 1 1 67.423,51.55 A5.3,5.3 0 1 1 67.423,40.95 Z"
+        android:strokeColor="#2C2C30"
+        android:strokeWidth="1" />
+    <path
+        android:fillColor="#0B0B0D"
+        android:pathData="M67.423,56.45 A5.3,5.3 0 1 1 67.423,67.05 A5.3,5.3 0 1 1 67.423,56.45 Z"
+        android:strokeColor="#2C2C30"
+        android:strokeWidth="1" />
+    <path
+        android:fillColor="#0B0B0D"
+        android:pathData="M54,64.2 A5.3,5.3 0 1 1 54,74.8 A5.3,5.3 0 1 1 54,64.2 Z"
+        android:strokeColor="#2C2C30"
+        android:strokeWidth="1" />
+    <path
+        android:fillColor="#0B0B0D"
+        android:pathData="M40.577,56.45 A5.3,5.3 0 1 1 40.577,67.05 A5.3,5.3 0 1 1 40.577,56.45 Z"
+        android:strokeColor="#2C2C30"
+        android:strokeWidth="1" />
+    <path
+        android:fillColor="#0B0B0D"
+        android:pathData="M40.577,40.95 A5.3,5.3 0 1 1 40.577,51.55 A5.3,5.3 0 1 1 40.577,40.95 Z"
+        android:strokeColor="#2C2C30"
+        android:strokeWidth="1" />
 </vector>
