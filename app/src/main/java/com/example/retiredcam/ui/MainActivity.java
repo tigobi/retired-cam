@@ -359,12 +359,7 @@ public class MainActivity extends AppCompatActivity {
                 });
         galleryLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartActivityForResult(),
-                result -> {
-                    if (result.getData() != null && result.getData().getBooleanExtra(
-                            GalleryActivity.EXTRA_LATEST_PHOTO_DELETED, false)) {
-                        refreshLatestGalleryThumbnail();
-                    }
-                });
+                result -> refreshLatestGalleryThumbnail());
 
         updateFlashUi();
         updateFrontFlashAimingState();

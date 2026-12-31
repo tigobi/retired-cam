@@ -23,6 +23,7 @@ import com.example.retiredcam.logic.FilmStyle;
 import com.example.retiredcam.logic.FrameTransformCalculator;
 import com.example.retiredcam.logic.HalfFrameLayout;
 import com.example.retiredcam.logic.HighlightBloomStyle;
+import com.example.retiredcam.logic.LabAspectRatio;
 import com.example.retiredcam.logic.ResolutionPreset;
 
 import java.io.ByteArrayOutputStream;
@@ -52,6 +53,10 @@ public final class FilmProcessor {
 
     public FilmProcessor() {
         this(new Random());
+    }
+
+    public FilmProcessor(long seed) {
+        this(new Random(seed));
     }
 
     FilmProcessor(Random random) {
@@ -114,6 +119,106 @@ public final class FilmProcessor {
         } finally {
             recycleBitmap(framed);
         }
+    }
+
+    /**
+     * Shared Photo Lab / camera options entry point. Uses the exact same color grade, optics,
+     * stamps and HOLGA double-exposure renderer as camera captures.
+     */
+    public Bitmap process(Bitmap source, int rotationDegrees, boolean mirrorHorizontally,
+                          FilmProcessOptions options) {
+        Objects.requireNonNull(source, "source");
+        Objects.requireNonNull(options, "options");
+        FilmStyle style = Objects.requireNonNull(options.getStyle(), "style");
+        ResolutionPreset preset = Objects.requireNonNull(
+                options.getResolutionPreset(), "preset");
+        long stampTimestamp = options.getStampTimestampMs();
+        boolean stampEnabled = options.isStampEnabled();
+        Bitmap secondBitmap = options.getSecondBitmap();
+        Bitmap framed = null;
+        Bitmap secondFramed = null;
+        try {
+            LabAspectRatio labAspect = options.getLabAspectRatio();
+            if (style == FilmStyle.HOLGA_2X) {
+                if (labAspect != null) {
+                    int[] dims = labOutputDimensions(source, rotationDegrees, labAspect, preset);
+                    framed = frameBitmapToDimensions(source, rotationDegrees, mirrorHorizontally,
+                            dims[0], dims[1], null);
+                    if (secondBitmap != null) {
+                        secondFramed = frameBitmapToDimensions(
+                                secondBitmap, options.getSecondRotationDegrees(),
+                                options.isSecondMirrorHorizontally(), dims[0], dims[1], null);
+                        return renderDoubleExposure(framed, secondFramed);
+                    }
+                    Bitmap result = applyOptics(
+                            framed, style, stampTimestamp, stampEnabled);
+                    framed = null;
+                    return result;
+                }
+                CameraAspectRatio cameraAspect = options.getCameraAspectRatio() != null
+                        ? options.getCameraAspectRatio() : CameraAspectRatio.RATIO_4_3;
+                if (secondBitmap != null) {
+                    framed = frameBitmap(source, rotationDegrees, mirrorHorizontally,
+                            cameraAspect, preset, null);
+                    secondFramed = frameBitmapToDimensions(
+                            secondBitmap, options.getSecondRotationDegrees(),
+                            options.isSecondMirrorHorizontally(),
+                            framed.getWidth(), framed.getHeight(), null);
+                    return renderDoubleExposure(framed, secondFramed);
+                }
+                framed = frameBitmap(source, rotationDegrees, mirrorHorizontally,
+                        cameraAspect, preset, null);
+                Bitmap result = applyOptics(framed, style, stampTimestamp, stampEnabled);
+                framed = null;
+                return result;
+            }
+
+            if (labAspect != null) {
+                int[] dims = labOutputDimensions(source, rotationDegrees, labAspect, preset);
+                framed = frameBitmapToDimensions(source, rotationDegrees, mirrorHorizontally,
+                        dims[0], dims[1], style);
+            } else {
+                CameraAspectRatio cameraAspect = options.getCameraAspectRatio() != null
+                        ? options.getCameraAspectRatio() : CameraAspectRatio.RATIO_4_3;
+                framed = frameBitmap(source, rotationDegrees, mirrorHorizontally,
+                        cameraAspect, preset, style);
+            }
+            Bitmap result = applyOptics(framed, style, stampTimestamp, stampEnabled);
+            framed = null;
+            return result;
+        } finally {
+            recycleBitmap(secondFramed);
+            recycleBitmap(framed);
+        }
+    }
+
+    private static int[] labOutputDimensions(Bitmap source, int rotationDegrees,
+                                             LabAspectRatio labAspect,
+                                             ResolutionPreset preset) {
+        int rotation = ((rotationDegrees % 360) + 360) % 360;
+        boolean swapsAxes = rotation == 90 || rotation == 270;
+        int rotatedWidth = swapsAxes ? source.getHeight() : source.getWidth();
+        int rotatedHeight = swapsAxes ? source.getWidth() : source.getHeight();
+        boolean landscape = rotatedWidth > rotatedHeight;
+        CameraAspectRatio cameraAspect = labAspect.getCameraAspectRatio();
+        if (cameraAspect != null) {
+            CropMath.Dimensions dims = cameraAspect.targetDimensions(landscape, preset);
+            return new int[]{dims.getWidth(), dims.getHeight()};
+        }
+        int longEdge = preset.getPortraitHeight();
+        if (landscape) {
+            int outWidth = longEdge;
+            int outHeight = roundToEven((double) longEdge * rotatedHeight / rotatedWidth);
+            return new int[]{outWidth, outHeight};
+        }
+        int outHeight = longEdge;
+        int outWidth = roundToEven((double) longEdge * rotatedWidth / rotatedHeight);
+        return new int[]{outWidth, outHeight};
+    }
+
+    private static int roundToEven(double value) {
+        int half = (int) Math.round(value * 0.5d);
+        return Math.max(2, half * 2);
     }
 
     /**
@@ -503,6 +608,11 @@ public final class FilmProcessor {
     }
 
     private Bitmap applyOptics(Bitmap framed, FilmStyle style, long captureTimeMillis) {
+        return applyOptics(framed, style, captureTimeMillis, true);
+    }
+
+    private Bitmap applyOptics(Bitmap framed, FilmStyle style, long captureTimeMillis,
+                               boolean stampEnabled) {
         switch (style) {
             case EXP_98:
                 // Bold expired film: magenta-violet base matrix, medium optical vignette, coarse
@@ -516,7 +626,9 @@ public final class FilmProcessor {
                 applyVignette(framed, 0.14f, 0.40f);
                 applyGrain(framed, 0.024f, false);
                 applyHighlightBloom(framed, HighlightBloomStyle.WARM_PRO_MIST);
-                RetroStampRenderer.draw(framed, FilmStyle.CONTAX_T2, captureTimeMillis);
+                if (stampEnabled) {
+                    RetroStampRenderer.draw(framed, FilmStyle.CONTAX_T2, captureTimeMillis);
+                }
                 return framed;
             case POLAROID_SX70:
                 // Soft faded mint-cream instant film, medium grain and soft vignette.
@@ -533,7 +645,9 @@ public final class FilmProcessor {
                 applyVignette(framed, 0.08f, 0.48f);
                 applyGrain(framed, 0.022f, true);
                 applyHighlightBloom(framed, HighlightBloomStyle.CCD_SPECULAR);
-                RetroStampRenderer.draw(framed, FilmStyle.CCD_2005, captureTimeMillis);
+                if (stampEnabled) {
+                    RetroStampRenderer.draw(framed, FilmStyle.CCD_2005, captureTimeMillis);
+                }
                 return framed;
             case HOLGA_2X:
             default:

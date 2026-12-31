@@ -155,13 +155,23 @@
     <string name="guide_item_3_title">СРАЗУ И ПЛЁНКА 12</string>
     <string name="guide_item_3_body">«СРАЗУ» сохраняет фото прямо в галерею. «ПЛЁНКА 12» прячет до 12 кадров, пока ты не нажмёшь «ПРОЯВИТЬ».</string>
     <string name="guide_item_4_title">ОПТИКА, ВСПЫШКА И КНОПКИ</string>
-    <string name="guide_item_4_body">Тапни по разрешению или формату (4:3, 3:2, 1:1) сверху. Нижний индикатор плавно меняет зум. Фронтальная вспышка подсвечивает экран; кнопки громкости работают как спуск.</string>
+    <string name="guide_item_4_body">Тапни по разрешению или формату (4:3, 3:2, 1:1, ½) сверху. «½» склеивает два кадра в диптих. Нижний индикатор плавно меняет зум; кнопки громкости работают как спуск.</string>
     <string name="guide_item_5_title">ПЕРЕЗАРЯД И КОЛЛАЖ</string>
-    <string name="guide_item_5_body">Нажми на центр барабана, чтобы перемешать каморы и сбросить гильзы. В галерее зажми и протяни палец, чтобы выбрать фото для отправки, удаления или коллажа.</string>
+    <string name="guide_item_5_body">Нажми на центр барабана для перезарядки или отмены ½. В галерее «ЛАБ» обрабатывает любые фото, а долгое нажатие с протяжкой включает отправку, удаление и коллаж.</string>
     <string name="guide_dismiss">ПОНЯТНО</string>
     <string name="sleep_title">КАМЕРА СПИТ</string>
     <string name="sleep_hint">НАЖМИ, ЧТОБЫ ПРОСНУТЬСЯ</string>
     <string name="fire_prompt_half_frame">½ (1/2)</string>
     <string name="half_frame_canceled">Полукадр отменён</string>
     <string name="cd_cancel_half_frame">Отменить полукадр</string>
+    <string name="lab_button">ЛАБ</string>
+    <string name="lab_title">ЛАБОРАТОРИЯ</string>
+    <string name="lab_save">СОХРАНИТЬ</string>
+    <string name="lab_orig">ОРИГ</string>
+    <string name="lab_stamp_on">ШТАМП: ВКЛ</string>
+    <string name="lab_stamp_off">ШТАМП: ВЫКЛ</string>
+    <string name="lab_add_second">+ 2-Е ФОТО</string>
+    <string name="lab_second_loaded">2× ЗАГРУЖЕНО</string>
+    <string name="lab_saved">Сохранено в галерею</string>
+    <string name="lab_load_error">Не удалось открыть фото</string>
 </resources>
