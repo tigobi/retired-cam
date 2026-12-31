@@ -463,6 +463,38 @@
         </FrameLayout>
 
         <LinearLayout
+            android:id="@+id/sleepOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#E60E0E0E"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:letterSpacing="0.08"
+                android:text="@string/sleep_title"
+                android:textColor="@color/fg"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:fontFamily="monospace"
+                android:letterSpacing="0.04"
+                android:text="@string/sleep_hint"
+                android:textColor="@color/fg_muted"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
             android:id="@+id/permissionPanel"
             android:layout_width="match_parent"
             android:layout_height="match_parent"

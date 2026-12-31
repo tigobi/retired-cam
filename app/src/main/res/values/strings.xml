@@ -157,4 +157,6 @@
     <string name="guide_item_5_title">RELOAD &amp; COLLAGE</string>
     <string name="guide_item_5_body">Tap the center hub of the drum to shuffle chambers and reset spent primers. In the gallery, long-press and drag to select photos for batch share, delete, or dark/paper collages.</string>
     <string name="guide_dismiss">GOT IT</string>
+    <string name="sleep_title">CAMERA ASLEEP</string>
+    <string name="sleep_hint">TAP TO WAKE</string>
 </resources>

@@ -159,4 +159,6 @@
     <string name="guide_item_5_title">ПЕРЕЗАРЯД И КОЛЛАЖ</string>
     <string name="guide_item_5_body">Нажми на центр барабана, чтобы перемешать каморы и сбросить гильзы. В галерее зажми и протяни палец, чтобы выбрать фото для отправки, удаления или коллажа.</string>
     <string name="guide_dismiss">ПОНЯТНО</string>
+    <string name="sleep_title">КАМЕРА СПИТ</string>
+    <string name="sleep_hint">НАЖМИ, ЧТОБЫ ПРОСНУТЬСЯ</string>
 </resources>

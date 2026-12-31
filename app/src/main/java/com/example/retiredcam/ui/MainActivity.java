@@ -37,6 +37,7 @@ import android.util.SizeF;
 import android.view.Display;
 import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.OrientationEventListener;
 import android.view.Surface;
 import android.view.View;
@@ -99,6 +100,7 @@ import com.example.retiredcam.logic.FilmColorGrade;
 import com.example.retiredcam.logic.FilmStyle;
 import com.example.retiredcam.logic.FlashController;
 import com.example.retiredcam.logic.FocalLengthMapper;
+import com.example.retiredcam.logic.IdleSleepController;
 import com.example.retiredcam.logic.ResolutionPreset;
 import com.example.retiredcam.logic.ZoomRestoreState;
 import com.google.common.util.concurrent.ListenableFuture;
@@ -148,10 +150,13 @@ public class MainActivity extends AppCompatActivity {
     private static final float HERO_BOTTOM_INSET_CLEARANCE_DP = 14f;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final IdleSleepController idleSleepController = new IdleSleepController();
+    private final Runnable idleSleepRunnable = this::enterIdleSleepIfAllowed;
     private final Random random = new Random();
     private final ChamberManager chamberManager = new ChamberManager();
 
     private View rootView;
+    private View sleepOverlay;
     private PreviewView previewView;
     private View shutterFlash;
     private View screenFlashOverlay;
@@ -256,6 +261,9 @@ public class MainActivity extends AppCompatActivity {
     private OrientationEventListener orientationListener;
     private boolean permissionRequestedThisSession;
     private boolean permissionPanelVisible;
+    private boolean activityResumed;
+    private boolean swallowingWakeGesture;
+    private boolean guidePausedCamera;
 
     private Bitmap thumbnailBitmap;
     private int galleryThumbnailRefreshGeneration;
@@ -382,7 +390,10 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (!deferCameraUntilGuideDismissed) {
+        activityResumed = true;
+        boolean sleeping = idleSleepController.isAsleep();
+        boolean guideShowing = isGuideDialogShowing();
+        if (!sleeping && !guideShowing && !deferCameraUntilGuideDismissed) {
             if (hasCameraPermission()) {
                 showPermissionPanel(false);
                 if (!cameraBound && !cameraBindingInProgress) {
@@ -396,19 +407,27 @@ public class MainActivity extends AppCompatActivity {
             rollCount = rollStore.count();
             updateModeUi();
         }
-        if (orientationListener != null) {
-            orientationListener.enable();
+        if (!sleeping && !guideShowing) {
+            if (orientationListener != null) {
+                orientationListener.enable();
+            }
+            if (activeCamera != null && cameraControl != null) {
+                applyCurrentZoomImmediate();
+            }
+            updateShutterEnabled();
+            updateFrontFlashAimingState();
+            scheduleIdleSleep();
+        } else {
+            updateShutterEnabled();
         }
-        if (activeCamera != null && cameraControl != null) {
-            applyCurrentZoomImmediate();
-        }
-        updateShutterEnabled();
-        updateFrontFlashAimingState();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        activityResumed = false;
+        swallowingWakeGesture = false;
+        mainHandler.removeCallbacks(idleSleepRunnable);
         cancelZoomAnimation();
         if (orientationListener != null) {
             orientationListener.disable();
@@ -419,6 +438,109 @@ public class MainActivity extends AppCompatActivity {
             soundHelper.stopAll();
         }
         releaseScreenFlashForBackground();
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (idleSleepController.isAsleep() || swallowingWakeGesture) {
+            if (action == MotionEvent.ACTION_DOWN && idleSleepController.isAsleep()) {
+                swallowingWakeGesture = true;
+                wakeFromIdleSleep();
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                swallowingWakeGesture = false;
+            }
+            return true;
+        }
+        if (action == MotionEvent.ACTION_DOWN) {
+            scheduleIdleSleep();
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    private boolean isGuideDialogShowing() {
+        return guideDialog != null && guideDialog.isShowing();
+    }
+
+    private void syncIdleSleepFlags() {
+        idleSleepController.setBurstInProgress(autoBurstController.isBurstInProgress());
+        idleSleepController.setScreenFlashActive(screenFlashPulseActive);
+        idleSleepController.setPermissionPanelVisible(permissionPanelVisible);
+        idleSleepController.setGuideDialogVisible(isGuideDialogShowing());
+    }
+
+    private void scheduleIdleSleep() {
+        mainHandler.removeCallbacks(idleSleepRunnable);
+        if (!activityResumed || idleSleepController.isAsleep()) {
+            return;
+        }
+        syncIdleSleepFlags();
+        if (idleSleepController.shouldScheduleTimeout()) {
+            mainHandler.postDelayed(idleSleepRunnable, IdleSleepController.IDLE_TIMEOUT_MS);
+        }
+    }
+
+    private void enterIdleSleepIfAllowed() {
+        if (!activityResumed || isFinishing() || isDestroyed()) {
+            return;
+        }
+        syncIdleSleepFlags();
+        if (!idleSleepController.markAsleep()) {
+            return;
+        }
+        enterIdleSleep();
+    }
+
+    private void enterIdleSleep() {
+        swallowingWakeGesture = false;
+        cancelZoomAnimation();
+        hideEvStepper();
+        cancelPendingAutoBurst();
+        if (orientationListener != null) {
+            orientationListener.disable();
+        }
+        if (soundHelper != null) {
+            soundHelper.stopAll();
+        }
+        releaseScreenFlashForBackground();
+        if (cameraProvider != null) {
+            try {
+                cameraProvider.unbindAll();
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Camera unbind failed during idle sleep", error);
+            }
+        }
+        clearCameraReferences();
+        updateFlashUi();
+        updateExposureUi();
+        updateZoomUi();
+        updateShutterEnabled();
+        if (sleepOverlay != null) {
+            sleepOverlay.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void wakeFromIdleSleep() {
+        if (!idleSleepController.isAsleep()) {
+            return;
+        }
+        idleSleepController.wake();
+        if (sleepOverlay != null) {
+            sleepOverlay.setVisibility(View.GONE);
+        }
+        if (!activityResumed || isFinishing() || isDestroyed()) {
+            return;
+        }
+        if (orientationListener != null) {
+            orientationListener.enable();
+        }
+        if (cameraProvider != null) {
+            bindCameraUseCases();
+        } else if (!deferCameraUntilGuideDismissed && !isGuideDialogShowing()) {
+            startCameraOrRequestPermission();
+        }
+        scheduleIdleSleep();
     }
 
     @Override
@@ -438,7 +560,12 @@ public class MainActivity extends AppCompatActivity {
         int keyCode = event.getKeyCode();
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
             if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-                onShutterPressed();
+                if (idleSleepController.isAsleep()) {
+                    wakeFromIdleSleep();
+                } else {
+                    scheduleIdleSleep();
+                    onShutterPressed();
+                }
             }
             // Consume both down and up (including repeats) so hardware shutter keys never change volume.
             return true;
@@ -448,6 +575,8 @@ public class MainActivity extends AppCompatActivity {
 
     private void bindViews() {
         rootView = findViewById(R.id.root);
+        sleepOverlay = findViewById(R.id.sleepOverlay);
+        sleepOverlay.setOnClickListener(v -> wakeFromIdleSleep());
         previewView = findViewById(R.id.previewView);
         shutterFlash = findViewById(R.id.shutterFlash);
         screenFlashOverlay = findViewById(R.id.screenFlashOverlay);
@@ -742,9 +871,20 @@ public class MainActivity extends AppCompatActivity {
             if (switchingGuideLanguage || isFinishing() || isDestroyed()) {
                 return;
             }
-            if (deferCameraUntilGuideDismissed) {
-                deferCameraUntilGuideDismissed = false;
+            boolean shouldRestartCamera = deferCameraUntilGuideDismissed || guidePausedCamera;
+            deferCameraUntilGuideDismissed = false;
+            guidePausedCamera = false;
+            if (!activityResumed || idleSleepController.isAsleep()) {
+                return;
+            }
+            if (orientationListener != null) {
+                orientationListener.enable();
+            }
+            if (shouldRestartCamera) {
                 startCameraOrRequestPermission();
+            } else {
+                updateShutterEnabled();
+                scheduleIdleSleep();
             }
         });
 
@@ -758,6 +898,38 @@ public class MainActivity extends AppCompatActivity {
             window.setLayout(WindowManager.LayoutParams.MATCH_PARENT,
                     WindowManager.LayoutParams.WRAP_CONTENT);
         }
+        pauseForGuideDialog();
+    }
+
+    private void pauseForGuideDialog() {
+        mainHandler.removeCallbacks(idleSleepRunnable);
+        if (orientationListener != null) {
+            orientationListener.disable();
+        }
+        if (isCapturing || inFlightCapture || autoBurstController.isBurstInProgress()) {
+            return;
+        }
+        cancelZoomAnimation();
+        hideEvStepper();
+        if (soundHelper != null) {
+            soundHelper.stopAll();
+        }
+        releaseScreenFlashForBackground();
+        guidePausedCamera = false;
+        if (cameraProvider == null || !cameraBound) {
+            return;
+        }
+        guidePausedCamera = true;
+        try {
+            cameraProvider.unbindAll();
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Camera unbind failed while guide is open", error);
+        }
+        clearCameraReferences();
+        updateFlashUi();
+        updateExposureUi();
+        updateZoomUi();
+        updateShutterEnabled();
     }
 
     private void updateGuideLanguageUi(TextView langEn, TextView langRu) {
@@ -908,12 +1080,15 @@ public class MainActivity extends AppCompatActivity {
         permissionPanelVisible = show;
         permissionPanel.setVisibility(show ? View.VISIBLE : View.GONE);
         if (show) {
+            mainHandler.removeCallbacks(idleSleepRunnable);
             focusReticleView.clear();
             boolean openSettings = permissionRequestedThisSession
                     && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA);
             permissionAction.setText(openSettings
                     ? R.string.permission_open_settings
                     : R.string.permission_retry);
+        } else {
+            scheduleIdleSleep();
         }
         updateShutterEnabled();
     }
@@ -955,7 +1130,7 @@ public class MainActivity extends AppCompatActivity {
         cameraBindingInProgress = true;
         final ListenableFuture<ProcessCameraProvider> providerFuture = ProcessCameraProvider.getInstance(this);
         providerFuture.addListener(() -> {
-            if (isDestroyed()) {
+            if (isDestroyed() || idleSleepController.isAsleep()) {
                 cameraBindingInProgress = false;
                 return;
             }
@@ -2480,7 +2655,9 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        activityResumed = false;
         captureGeneration++;
+        mainHandler.removeCallbacks(idleSleepRunnable);
         releaseScreenFlashForBackground();
         hideEvStepper();
         cancelPendingAutoBurst();
