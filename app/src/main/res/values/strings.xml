@@ -153,8 +153,23 @@
     <string name="guide_item_3_title">INSTANT &amp; FILM 12</string>
     <string name="guide_item_3_body">INSTANT saves straight to your gallery. FILM 12 holds up to 12 hidden frames until you tap DEVELOP.</string>
     <string name="guide_item_4_title">OPTICS, FLASH &amp; KEYS</string>
-    <string name="guide_item_4_body">Tap resolution or aspect ratio (4:3, 3:2, 1:1) in the top bar. Tap the focal readout to zoom smoothly. Front flash lights the screen frame; volume keys fire the shutter.</string>
+    <string name="guide_item_4_body">Tap resolution or format (4:3, 3:2, 1:1, ½) in the top bar. ½ shoots two halves into one diptych. Tap the focal readout to zoom smoothly; volume keys fire the shutter.</string>
     <string name="guide_item_5_title">RELOAD &amp; COLLAGE</string>
-    <string name="guide_item_5_body">Tap the center hub of the drum to shuffle chambers and reset spent primers. In the gallery, long-press and drag to select photos for batch share, delete, or dark/paper collages.</string>
+    <string name="guide_item_5_body">Tap the center hub to shuffle chambers or cancel ½. In the gallery, tap LAB to style any photo, or long-press and drag for batch share, delete, and collages.</string>
     <string name="guide_dismiss">GOT IT</string>
+    <string name="sleep_title">CAMERA ASLEEP</string>
+    <string name="sleep_hint">TAP TO WAKE</string>
+    <string name="fire_prompt_half_frame">½ (1/2)</string>
+    <string name="half_frame_canceled">Half-frame canceled</string>
+    <string name="cd_cancel_half_frame">Cancel half-frame</string>
+    <string name="lab_button">LAB</string>
+    <string name="lab_title">LAB</string>
+    <string name="lab_save">SAVE</string>
+    <string name="lab_orig">ORIG</string>
+    <string name="lab_stamp_on">STAMP: ON</string>
+    <string name="lab_stamp_off">STAMP: OFF</string>
+    <string name="lab_add_second">+ 2ND PHOTO</string>
+    <string name="lab_second_loaded">2× LOADED</string>
+    <string name="lab_saved">Saved to gallery</string>
+    <string name="lab_load_error">Could not load photo</string>
 </resources>

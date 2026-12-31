@@ -56,6 +56,14 @@
             android:textColor="@color/fg_muted" />
 
         <TextView
+            android:id="@+id/galleryLabButton"
+            style="@style/GalleryTopActionButton"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_marginStart="6dp"
+            android:text="@string/lab_button" />
+
+        <TextView
             android:id="@+id/gallerySelectButton"
             style="@style/GalleryTopActionButton"
             android:layout_width="wrap_content"

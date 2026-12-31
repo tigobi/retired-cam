@@ -6,7 +6,8 @@ package com.example.retiredcam.logic;
 public enum CameraAspectRatio {
     RATIO_4_3(4, 3, "4:3"),
     RATIO_3_2(3, 2, "3:2"),
-    RATIO_1_1(1, 1, "1:1");
+    RATIO_1_1(1, 1, "1:1"),
+    HALF_FRAME(4, 3, "½");
 
     private final int longSide;
     private final int shortSide;
@@ -33,6 +34,10 @@ public enum CameraAspectRatio {
     public CameraAspectRatio next() {
         CameraAspectRatio[] values = values();
         return values[(ordinal() + 1) % values.length];
+    }
+
+    public boolean isHalfFrame() {
+        return this == HALF_FRAME;
     }
 
     public static CameraAspectRatio fromStoredName(String name) {

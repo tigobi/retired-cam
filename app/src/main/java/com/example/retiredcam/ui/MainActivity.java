@@ -20,9 +20,11 @@ import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.ImageFormat;
 import android.graphics.Paint;
+import android.graphics.RenderEffect;
 import android.graphics.drawable.ColorDrawable;
 import android.hardware.camera2.CameraCharacteristics;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -35,6 +37,7 @@ import android.util.SizeF;
 import android.view.Display;
 import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.OrientationEventListener;
 import android.view.Surface;
 import android.view.View;
@@ -53,6 +56,7 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.OptIn;
+import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.camera.core.Camera;
 import androidx.camera.core.CameraControl;
@@ -96,6 +100,9 @@ import com.example.retiredcam.logic.FilmColorGrade;
 import com.example.retiredcam.logic.FilmStyle;
 import com.example.retiredcam.logic.FlashController;
 import com.example.retiredcam.logic.FocalLengthMapper;
+import com.example.retiredcam.logic.HalfFrameLayout;
+import com.example.retiredcam.logic.HalfFrameSession;
+import com.example.retiredcam.logic.IdleSleepController;
 import com.example.retiredcam.logic.ResolutionPreset;
 import com.example.retiredcam.logic.ZoomRestoreState;
 import com.google.common.util.concurrent.ListenableFuture;
@@ -127,6 +134,7 @@ public class MainActivity extends AppCompatActivity {
     private static final long SCREEN_FLASH_MAX_TIMEOUT_MS = 3000L;
     private static final long ORIENTATION_ANIMATION_MS = 180L;
     private static final long ZOOM_ANIMATION_DURATION_MS = 160L;
+    private static final float PREFERRED_REFRESH_RATE_HZ = 60f;
     private static final float FALLBACK_MIN_ZOOM_RATIO = 1f;
     private static final float FALLBACK_MAX_ZOOM_RATIO = 100f;
     private static final int MAX_PENDING_CAPTURE_JOBS = 24;
@@ -144,10 +152,16 @@ public class MainActivity extends AppCompatActivity {
     private static final float HERO_BOTTOM_INSET_CLEARANCE_DP = 14f;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final IdleSleepController idleSleepController = new IdleSleepController();
+    private final Runnable idleSleepRunnable = this::enterIdleSleepIfAllowed;
     private final Random random = new Random();
     private final ChamberManager chamberManager = new ChamberManager();
 
     private View rootView;
+    private View sleepOverlay;
+    private View halfFrameChip;
+    private ImageView halfFramePreview;
+    private Bitmap halfFrameThumbnail;
     private PreviewView previewView;
     private View shutterFlash;
     private View screenFlashOverlay;
@@ -184,7 +198,9 @@ public class MainActivity extends AppCompatActivity {
     private final Paint previewFilterPaint = new Paint();
     private final Runnable evStepperCollapseRunnable = this::hideEvStepper;
     private final ColorFilter[] previewFilters = new ColorFilter[FilmStyle.values().length];
+    private PreviewRenderEffectCache previewRenderEffectCache;
     private final AutoBurstController autoBurstController = new AutoBurstController();
+    private final HalfFrameSession halfFrameSession = new HalfFrameSession();
     private final DeviceOrientationMapper orientationMapper = new DeviceOrientationMapper();
     private final AtomicInteger pendingCaptureJobs = new AtomicInteger();
     private final FlashController flashController = new FlashController();
@@ -251,6 +267,9 @@ public class MainActivity extends AppCompatActivity {
     private OrientationEventListener orientationListener;
     private boolean permissionRequestedThisSession;
     private boolean permissionPanelVisible;
+    private boolean activityResumed;
+    private boolean swallowingWakeGesture;
+    private boolean guidePausedCamera;
 
     private Bitmap thumbnailBitmap;
     private int galleryThumbnailRefreshGeneration;
@@ -275,6 +294,9 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         LocaleManager.applySavedLocale(this);
         EdgeToEdge.enable(this);
+        WindowManager.LayoutParams windowAttributes = getWindow().getAttributes();
+        windowAttributes.preferredRefreshRate = PREFERRED_REFRESH_RATE_HZ;
+        getWindow().setAttributes(windowAttributes);
         setContentView(R.layout.activity_main);
 
         bindViews();
@@ -337,12 +359,7 @@ public class MainActivity extends AppCompatActivity {
                 });
         galleryLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartActivityForResult(),
-                result -> {
-                    if (result.getData() != null && result.getData().getBooleanExtra(
-                            GalleryActivity.EXTRA_LATEST_PHOTO_DELETED, false)) {
-                        refreshLatestGalleryThumbnail();
-                    }
-                });
+                result -> refreshLatestGalleryThumbnail());
 
         updateFlashUi();
         updateFrontFlashAimingState();
@@ -374,7 +391,10 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (!deferCameraUntilGuideDismissed) {
+        activityResumed = true;
+        boolean sleeping = idleSleepController.isAsleep();
+        boolean guideShowing = isGuideDialogShowing();
+        if (!sleeping && !guideShowing && !deferCameraUntilGuideDismissed) {
             if (hasCameraPermission()) {
                 showPermissionPanel(false);
                 if (!cameraBound && !cameraBindingInProgress) {
@@ -388,26 +408,140 @@ public class MainActivity extends AppCompatActivity {
             rollCount = rollStore.count();
             updateModeUi();
         }
-        if (orientationListener != null) {
-            orientationListener.enable();
+        if (!sleeping && !guideShowing) {
+            if (orientationListener != null) {
+                orientationListener.enable();
+            }
+            if (activeCamera != null && cameraControl != null) {
+                applyCurrentZoomImmediate();
+            }
+            updateShutterEnabled();
+            updateFrontFlashAimingState();
+            scheduleIdleSleep();
+        } else {
+            updateShutterEnabled();
         }
-        if (activeCamera != null && cameraControl != null) {
-            applyCurrentZoomImmediate();
-        }
-        updateShutterEnabled();
-        updateFrontFlashAimingState();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        activityResumed = false;
+        swallowingWakeGesture = false;
+        mainHandler.removeCallbacks(idleSleepRunnable);
         cancelZoomAnimation();
         if (orientationListener != null) {
             orientationListener.disable();
         }
         hideEvStepper();
         cancelPendingAutoBurst();
+        if (soundHelper != null) {
+            soundHelper.stopAll();
+        }
         releaseScreenFlashForBackground();
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (idleSleepController.isAsleep() || swallowingWakeGesture) {
+            if (action == MotionEvent.ACTION_DOWN && idleSleepController.isAsleep()) {
+                swallowingWakeGesture = true;
+                wakeFromIdleSleep();
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                swallowingWakeGesture = false;
+            }
+            return true;
+        }
+        if (action == MotionEvent.ACTION_DOWN) {
+            scheduleIdleSleep();
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    private boolean isGuideDialogShowing() {
+        return guideDialog != null && guideDialog.isShowing();
+    }
+
+    private void syncIdleSleepFlags() {
+        idleSleepController.setBurstInProgress(autoBurstController.isBurstInProgress());
+        idleSleepController.setScreenFlashActive(screenFlashPulseActive);
+        idleSleepController.setPermissionPanelVisible(permissionPanelVisible);
+        idleSleepController.setGuideDialogVisible(isGuideDialogShowing());
+    }
+
+    private void scheduleIdleSleep() {
+        mainHandler.removeCallbacks(idleSleepRunnable);
+        if (!activityResumed || idleSleepController.isAsleep()) {
+            return;
+        }
+        syncIdleSleepFlags();
+        if (idleSleepController.shouldScheduleTimeout()) {
+            mainHandler.postDelayed(idleSleepRunnable, IdleSleepController.IDLE_TIMEOUT_MS);
+        }
+    }
+
+    private void enterIdleSleepIfAllowed() {
+        if (!activityResumed || isFinishing() || isDestroyed()) {
+            return;
+        }
+        syncIdleSleepFlags();
+        if (!idleSleepController.markAsleep()) {
+            return;
+        }
+        enterIdleSleep();
+    }
+
+    private void enterIdleSleep() {
+        swallowingWakeGesture = false;
+        cancelZoomAnimation();
+        hideEvStepper();
+        cancelPendingAutoBurst();
+        if (orientationListener != null) {
+            orientationListener.disable();
+        }
+        if (soundHelper != null) {
+            soundHelper.stopAll();
+        }
+        releaseScreenFlashForBackground();
+        if (cameraProvider != null) {
+            try {
+                cameraProvider.unbindAll();
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Camera unbind failed during idle sleep", error);
+            }
+        }
+        clearCameraReferences();
+        updateFlashUi();
+        updateExposureUi();
+        updateZoomUi();
+        updateShutterEnabled();
+        if (sleepOverlay != null) {
+            sleepOverlay.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void wakeFromIdleSleep() {
+        if (!idleSleepController.isAsleep()) {
+            return;
+        }
+        idleSleepController.wake();
+        if (sleepOverlay != null) {
+            sleepOverlay.setVisibility(View.GONE);
+        }
+        if (!activityResumed || isFinishing() || isDestroyed()) {
+            return;
+        }
+        if (orientationListener != null) {
+            orientationListener.enable();
+        }
+        if (cameraProvider != null) {
+            bindCameraUseCases();
+        } else if (!deferCameraUntilGuideDismissed && !isGuideDialogShowing()) {
+            startCameraOrRequestPermission();
+        }
+        scheduleIdleSleep();
     }
 
     @Override
@@ -427,7 +561,12 @@ public class MainActivity extends AppCompatActivity {
         int keyCode = event.getKeyCode();
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
             if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-                onShutterPressed();
+                if (idleSleepController.isAsleep()) {
+                    wakeFromIdleSleep();
+                } else {
+                    scheduleIdleSleep();
+                    onShutterPressed();
+                }
             }
             // Consume both down and up (including repeats) so hardware shutter keys never change volume.
             return true;
@@ -437,6 +576,8 @@ public class MainActivity extends AppCompatActivity {
 
     private void bindViews() {
         rootView = findViewById(R.id.root);
+        sleepOverlay = findViewById(R.id.sleepOverlay);
+        sleepOverlay.setOnClickListener(v -> wakeFromIdleSleep());
         previewView = findViewById(R.id.previewView);
         shutterFlash = findViewById(R.id.shutterFlash);
         screenFlashOverlay = findViewById(R.id.screenFlashOverlay);
@@ -452,6 +593,10 @@ public class MainActivity extends AppCompatActivity {
         hudAspectRatio = findViewById(R.id.hudAspectRatio);
         previewVignette = findViewById(R.id.previewVignette);
         aspectMaskView = findViewById(R.id.aspectMaskView);
+        halfFrameChip = findViewById(R.id.halfFrameChip);
+        halfFramePreview = findViewById(R.id.halfFramePreview);
+        TextView halfFrameCancel = findViewById(R.id.halfFrameCancel);
+        halfFrameCancel.setOnClickListener(v -> cancelHalfFrame(true));
         drumModeToggle = findViewById(R.id.drumModeToggle);
         autoModeLabel = findViewById(R.id.autoModeLabel);
         lockModeLabel = findViewById(R.id.lockModeLabel);
@@ -657,6 +802,10 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         cancelPendingAutoBurst();
+        if (aspectRatio == CameraAspectRatio.HALF_FRAME
+                && halfFrameSession.hasFirstHalf()) {
+            cancelHalfFrame(true);
+        }
         aspectRatio = aspectRatio.next();
         statePrefs.edit().putString(KEY_ASPECT_RATIO, aspectRatio.name()).apply();
         updateAspectRatioUi();
@@ -731,9 +880,20 @@ public class MainActivity extends AppCompatActivity {
             if (switchingGuideLanguage || isFinishing() || isDestroyed()) {
                 return;
             }
-            if (deferCameraUntilGuideDismissed) {
-                deferCameraUntilGuideDismissed = false;
+            boolean shouldRestartCamera = deferCameraUntilGuideDismissed || guidePausedCamera;
+            deferCameraUntilGuideDismissed = false;
+            guidePausedCamera = false;
+            if (!activityResumed || idleSleepController.isAsleep()) {
+                return;
+            }
+            if (orientationListener != null) {
+                orientationListener.enable();
+            }
+            if (shouldRestartCamera) {
                 startCameraOrRequestPermission();
+            } else {
+                updateShutterEnabled();
+                scheduleIdleSleep();
             }
         });
 
@@ -747,6 +907,38 @@ public class MainActivity extends AppCompatActivity {
             window.setLayout(WindowManager.LayoutParams.MATCH_PARENT,
                     WindowManager.LayoutParams.WRAP_CONTENT);
         }
+        pauseForGuideDialog();
+    }
+
+    private void pauseForGuideDialog() {
+        mainHandler.removeCallbacks(idleSleepRunnable);
+        if (orientationListener != null) {
+            orientationListener.disable();
+        }
+        if (isCapturing || inFlightCapture || autoBurstController.isBurstInProgress()) {
+            return;
+        }
+        cancelZoomAnimation();
+        hideEvStepper();
+        if (soundHelper != null) {
+            soundHelper.stopAll();
+        }
+        releaseScreenFlashForBackground();
+        guidePausedCamera = false;
+        if (cameraProvider == null || !cameraBound) {
+            return;
+        }
+        guidePausedCamera = true;
+        try {
+            cameraProvider.unbindAll();
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Camera unbind failed while guide is open", error);
+        }
+        clearCameraReferences();
+        updateFlashUi();
+        updateExposureUi();
+        updateZoomUi();
+        updateShutterEnabled();
     }
 
     private void updateGuideLanguageUi(TextView langEn, TextView langRu) {
@@ -767,8 +959,17 @@ public class MainActivity extends AppCompatActivity {
         if (frontFillBorder != null) {
             frontFillBorder.setFlashTintColor(currentScreenFlashTint());
         }
-        previewFilterPaint.setColorFilter(previewFilterFor(style));
-        previewView.setLayerType(View.LAYER_TYPE_HARDWARE, previewFilterPaint);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (previewRenderEffectCache == null) {
+                previewRenderEffectCache = new PreviewRenderEffectCache();
+            }
+            previewView.setLayerType(View.LAYER_TYPE_NONE, null);
+            previewView.setRenderEffect(
+                    previewRenderEffectCache.effectFor(style, previewFilterFor(style)));
+        } else {
+            previewFilterPaint.setColorFilter(previewFilterFor(style));
+            previewView.setLayerType(View.LAYER_TYPE_HARDWARE, previewFilterPaint);
+        }
         previewVignette.setVisibility(View.VISIBLE);
         previewVignette.setAlpha(vignetteAlphaFor(style));
         if (aspectMaskView != null) {
@@ -810,12 +1011,20 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         if (autoBurstController.isBurstInProgress()) {
+            firePromptText.setTextColor(getColor(R.color.fg));
             firePromptText.setText(R.string.fire_prompt_auto_double);
             fireArrow.setVisibility(View.GONE);
             startDoubleExposureFirePromptPulse();
             return;
         }
         stopDoubleExposureFirePromptPulse();
+        if (halfFrameSession.hasFirstHalf()) {
+            firePromptText.setTextColor(getColor(R.color.accent));
+            firePromptText.setText(R.string.fire_prompt_half_frame);
+            fireArrow.setVisibility(View.GONE);
+            return;
+        }
+        firePromptText.setTextColor(getColor(R.color.fg));
         if (!hasFiredShot) {
             firePromptText.setText(R.string.fire_prompt);
             fireArrow.setVisibility(View.VISIBLE);
@@ -888,12 +1097,15 @@ public class MainActivity extends AppCompatActivity {
         permissionPanelVisible = show;
         permissionPanel.setVisibility(show ? View.VISIBLE : View.GONE);
         if (show) {
+            mainHandler.removeCallbacks(idleSleepRunnable);
             focusReticleView.clear();
             boolean openSettings = permissionRequestedThisSession
                     && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA);
             permissionAction.setText(openSettings
                     ? R.string.permission_open_settings
                     : R.string.permission_retry);
+        } else {
+            scheduleIdleSleep();
         }
         updateShutterEnabled();
     }
@@ -935,7 +1147,7 @@ public class MainActivity extends AppCompatActivity {
         cameraBindingInProgress = true;
         final ListenableFuture<ProcessCameraProvider> providerFuture = ProcessCameraProvider.getInstance(this);
         providerFuture.addListener(() -> {
-            if (isDestroyed()) {
+            if (isDestroyed() || idleSleepController.isAsleep()) {
                 cameraBindingInProgress = false;
                 return;
             }
@@ -960,7 +1172,7 @@ public class MainActivity extends AppCompatActivity {
             cameraBindingInProgress = false;
             return;
         }
-        ResolutionSelector previewSelector = createResolutionSelector(ResolutionPreset.P1080);
+        ResolutionSelector previewSelector = createPreviewResolutionSelector();
         ResolutionSelector captureSelector = createResolutionSelector(resolutionPreset);
         int previewRotation = currentDisplayRotation();
         int captureRotation = DeviceOrientationMapper.surfaceRotationForSnappedAngle(
@@ -1027,12 +1239,22 @@ public class MainActivity extends AppCompatActivity {
         currentZoomRatio = 1.0f;
     }
 
+    private ResolutionSelector createPreviewResolutionSelector() {
+        return createResolutionSelector(
+                new Size(960, 720),
+                ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER);
+    }
+
     private ResolutionSelector createResolutionSelector(ResolutionPreset preset) {
+        return createResolutionSelector(
+                new Size(preset.getLandscapeWidth(), preset.getLandscapeHeight()),
+                ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER);
+    }
+
+    private ResolutionSelector createResolutionSelector(Size targetSize, int fallbackRule) {
         return new ResolutionSelector.Builder()
                 .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
-                .setResolutionStrategy(new ResolutionStrategy(
-                        new Size(preset.getLandscapeWidth(), preset.getLandscapeHeight()),
-                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
+                .setResolutionStrategy(new ResolutionStrategy(targetSize, fallbackRule))
                 .build();
     }
 
@@ -1044,6 +1266,7 @@ public class MainActivity extends AppCompatActivity {
         }
         Preview preview = new Preview.Builder()
                 .setResolutionSelector(previewSelector)
+                .setTargetFrameRate(new Range<>(15, 30))
                 .setTargetRotation(previewRotation)
                 .build();
         preview.setSurfaceProvider(previewView.getSurfaceProvider());
@@ -1589,6 +1812,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         attributes.screenBrightness = brightness;
+        attributes.preferredRefreshRate = PREFERRED_REFRESH_RATE_HZ;
         window.setAttributes(attributes);
     }
 
@@ -1832,6 +2056,10 @@ public class MainActivity extends AppCompatActivity {
                             finishCaptureWithError(R.string.capture_failed, captureToken);
                             return;
                         }
+                        if (request.aspectRatio == CameraAspectRatio.HALF_FRAME) {
+                            startHalfFrameCaptureProcessing(frame, request);
+                            return;
+                        }
                         releaseCaptureLock(captureToken);
                         if (!enqueueJpegJob(() -> processCapturedJpeg(frame, request))) {
                             finishCaptureWithError(R.string.processing_failed, captureToken);
@@ -1892,6 +2120,17 @@ public class MainActivity extends AppCompatActivity {
                         chamberManager.advanceAfterShot(drumLocked);
                         if (!drumLocked) {
                             revolverView.advanceOneChamber();
+                        }
+                        if (request.aspectRatio == CameraAspectRatio.HALF_FRAME) {
+                            updateFirePrompt();
+                            if (firstFrame == null) {
+                                finishCaptureWithError(
+                                        R.string.processing_failed, request.captureToken);
+                                return;
+                            }
+                            startHalfFrameAutoDoubleProcessing(
+                                    firstFrame, secondFrame, request);
+                            return;
                         }
                         releaseCaptureLock(request.captureToken);
                         updateFirePrompt();
@@ -2040,10 +2279,12 @@ public class MainActivity extends AppCompatActivity {
         if (screenFlashActive) {
             shutterFlash.animate().cancel();
             shutterFlash.setAlpha(0f);
+            shutterFlash.setVisibility(View.GONE);
             return;
         }
         shutterFlash.animate().cancel();
         shutterFlash.setAlpha(0f);
+        shutterFlash.setVisibility(View.VISIBLE);
         shutterFlash.animate()
                 .alpha(flashAlpha)
                 .setDuration(45L)
@@ -2055,9 +2296,195 @@ public class MainActivity extends AppCompatActivity {
                     shutterFlash.animate()
                             .alpha(0f)
                             .setDuration(170L)
+                            .withEndAction(() -> {
+                                if (!isDestroyed()) {
+                                    shutterFlash.setVisibility(View.GONE);
+                                }
+                            })
                             .start();
                 })
                 .start();
+    }
+
+    private void startHalfFrameCaptureProcessing(JpegFrame frame, CaptureRequest request) {
+        if (halfFrameSession.hasFirstHalf()) {
+            HalfFrameSession.Half firstHalf = takeArmedHalfFrameForSecondShot();
+            if (!enqueueJpegJob(() -> processHalfFrameSecond(frame, firstHalf, request))) {
+                finishCaptureWithError(R.string.processing_failed, request.captureToken);
+            }
+        } else {
+            if (!enqueueJpegJob(() -> processHalfFrameFirst(frame, request))) {
+                finishCaptureWithError(R.string.processing_failed, request.captureToken);
+            }
+        }
+    }
+
+    private void startHalfFrameAutoDoubleProcessing(JpegFrame firstFrame, JpegFrame secondFrame,
+                                                    CaptureRequest request) {
+        HalfFrameSession.Half existingFirst = halfFrameSession.hasFirstHalf()
+                ? takeArmedHalfFrameForSecondShot() : null;
+        if (!enqueueJpegJob(() -> processHalfFrameAutoDouble(
+                firstFrame, secondFrame, existingFirst, request))) {
+            finishCaptureWithError(R.string.processing_failed, request.captureToken);
+        }
+    }
+
+    private void processHalfFrameFirst(JpegFrame frame, CaptureRequest request) {
+        Bitmap half = null;
+        Bitmap thumbnail = null;
+        try {
+            boolean landscape = FilmProcessor.isLandscapeJpeg(
+                    frame.bytes, frame.rotationDegrees);
+            half = filmProcessor.processHalfFrameJpeg(
+                    frame.bytes, frame.rotationDegrees, request.mirrorHorizontally,
+                    request.style, request.preset, landscape, request.captureTimeMillis);
+            final int width = half.getWidth();
+            final int height = half.getHeight();
+            byte[] jpegBytes = FilmProcessor.encodeJpeg(
+                    half, FilmProcessor.HALF_FRAME_JPEG_QUALITY);
+            thumbnail = createThumbnail(half);
+            final Bitmap readyThumbnail = thumbnail;
+            thumbnail = null;
+            runOnUiThread(() -> onHalfFrameFirstReady(
+                    jpegBytes, width, height, landscape, request.style,
+                    readyThumbnail, request.captureToken));
+        } catch (RuntimeException error) {
+            Log.e(TAG, "Unable to process first half-frame", error);
+            postCaptureError(R.string.processing_failed, request.captureToken);
+        } finally {
+            recycleBitmap(half);
+            recycleBitmap(thumbnail);
+        }
+    }
+
+    private void processHalfFrameAutoDouble(JpegFrame firstFrame, JpegFrame secondFrame,
+                                            HalfFrameSession.Half existingFirst,
+                                            CaptureRequest request) {
+        Bitmap half = null;
+        Bitmap diptych = null;
+        Bitmap thumbnail = null;
+        try {
+            boolean landscape = existingFirst != null
+                    ? existingFirst.isLandscape()
+                    : FilmProcessor.isLandscapeJpeg(firstFrame.bytes, firstFrame.rotationDegrees);
+            half = filmProcessor.processHalfFrameDoubleExposureJpeg(
+                    firstFrame.bytes, firstFrame.rotationDegrees,
+                    secondFrame.bytes, secondFrame.rotationDegrees,
+                    request.mirrorHorizontally, request.preset, landscape);
+            if (existingFirst == null) {
+                final int width = half.getWidth();
+                final int height = half.getHeight();
+                byte[] jpegBytes = FilmProcessor.encodeJpeg(
+                        half, FilmProcessor.HALF_FRAME_JPEG_QUALITY);
+                thumbnail = createThumbnail(half);
+                final Bitmap readyThumbnail = thumbnail;
+                thumbnail = null;
+                runOnUiThread(() -> onHalfFrameFirstReady(
+                        jpegBytes, width, height, landscape, FilmStyle.HOLGA_2X,
+                        readyThumbnail, request.captureToken));
+                return;
+            }
+            HalfFrameLayout layout = HalfFrameLayout.forPreset(request.preset, landscape);
+            diptych = filmProcessor.stitchHalfFrameDiptych(
+                    existingFirst.getJpegBytes(), half, layout);
+            String model = halfFrameExifModel(existingFirst.getStyle(), FilmStyle.HOLGA_2X);
+            deliverProcessed(diptych, FilmStyle.HOLGA_2X.name(), model,
+                    FilmStyle.HOLGA_2X, request, request.captureToken);
+        } catch (IOException error) {
+            Log.e(TAG, "Unable to save half-frame diptych", error);
+            postCaptureError(R.string.save_failed, request.captureToken);
+        } catch (RuntimeException error) {
+            Log.e(TAG, "Unable to process half-frame double exposure", error);
+            postCaptureError(R.string.processing_failed, request.captureToken);
+        } finally {
+            recycleBitmap(thumbnail);
+            recycleBitmap(diptych);
+            recycleBitmap(half);
+        }
+    }
+
+    private void processHalfFrameSecond(JpegFrame frame, HalfFrameSession.Half firstHalf,
+                                        CaptureRequest request) {
+        Bitmap secondHalf = null;
+        Bitmap diptych = null;
+        try {
+            if (firstHalf == null) {
+                throw new IllegalStateException("Missing armed first half");
+            }
+            HalfFrameLayout layout = HalfFrameLayout.forPreset(
+                    request.preset, firstHalf.isLandscape());
+            secondHalf = filmProcessor.processHalfFrameJpeg(
+                    frame.bytes, frame.rotationDegrees, request.mirrorHorizontally,
+                    request.style, request.preset, firstHalf.isLandscape(),
+                    request.captureTimeMillis);
+            diptych = filmProcessor.stitchHalfFrameDiptych(
+                    firstHalf.getJpegBytes(), secondHalf, layout);
+            String model = halfFrameExifModel(firstHalf.getStyle(), request.style);
+            deliverProcessed(diptych, request.style.name(), model,
+                    request.style, request, request.captureToken);
+        } catch (IOException error) {
+            Log.e(TAG, "Unable to save half-frame diptych", error);
+            postCaptureError(R.string.save_failed, request.captureToken);
+        } catch (RuntimeException error) {
+            Log.e(TAG, "Unable to process second half-frame", error);
+            postCaptureError(R.string.processing_failed, request.captureToken);
+        } finally {
+            recycleBitmap(diptych);
+            recycleBitmap(secondHalf);
+        }
+    }
+
+    private void onHalfFrameFirstReady(byte[] jpegBytes, int width, int height,
+                                       boolean landscape, FilmStyle style,
+                                       Bitmap thumbnail, int captureToken) {
+        if (isDestroyed() || captureToken != captureGeneration) {
+            recycleBitmap(thumbnail);
+            return;
+        }
+        halfFrameSession.armFirstHalf(jpegBytes, width, height, landscape, style);
+        recycleBitmap(halfFrameThumbnail);
+        halfFrameThumbnail = thumbnail;
+        halfFramePreview.setImageBitmap(thumbnail);
+        halfFrameChip.setVisibility(View.VISIBLE);
+        updateFirePrompt();
+        releaseCaptureLock(captureToken);
+    }
+
+    private HalfFrameSession.Half takeArmedHalfFrameForSecondShot() {
+        HalfFrameSession.Half firstHalf = halfFrameSession.consumeFirstHalf();
+        clearHalfFramePresentation();
+        return firstHalf;
+    }
+
+    private void cancelHalfFrame(boolean showToast) {
+        if (showToast && isCapturing) {
+            return;
+        }
+        boolean hadArmedHalf = halfFrameSession.hasFirstHalf();
+        halfFrameSession.clear();
+        clearHalfFramePresentation();
+        if (showToast && hadArmedHalf) {
+            Toast.makeText(this, R.string.half_frame_canceled, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void clearHalfFramePresentation() {
+        recycleBitmap(halfFrameThumbnail);
+        halfFrameThumbnail = null;
+        if (halfFramePreview != null) {
+            halfFramePreview.setImageDrawable(null);
+        }
+        if (halfFrameChip != null) {
+            halfFrameChip.setVisibility(View.GONE);
+        }
+        updateFirePrompt();
+    }
+
+    private static String halfFrameExifModel(FilmStyle firstStyle, FilmStyle secondStyle) {
+        if (firstStyle == secondStyle) {
+            return "RetiredCam Half-Frame";
+        }
+        return "RetiredCam " + firstStyle.getHudName() + " + " + secondStyle.getHudName();
     }
 
     private void processCapturedJpeg(JpegFrame frame, CaptureRequest request) {
@@ -2101,17 +2528,33 @@ public class MainActivity extends AppCompatActivity {
 
     private void deliverProcessed(Bitmap processed, FilmStyle style, CaptureRequest request)
             throws IOException {
+        deliverProcessed(processed, style.name(), style.getExifCameraModel(), style, request, 0);
+    }
+
+    private void deliverProcessed(Bitmap processed, String styleTag, String exifModel,
+                                  FilmStyle style, CaptureRequest request,
+                                  int releaseCaptureTokenAfterSave) throws IOException {
         if (request.intoRoll) {
-            rollStore.saveFrame(processed, style.name(), request.captureTimeMillis,
-                    style.getExifCameraModel(), request.focalLengthMm);
+            rollStore.saveFrame(processed, styleTag, request.captureTimeMillis,
+                    exifModel, request.focalLengthMm);
             final int updatedCount = rollStore.count();
-            runOnUiThread(() -> onRollFrameSaved(updatedCount));
+            runOnUiThread(() -> {
+                if (releaseCaptureTokenAfterSave != 0) {
+                    releaseCaptureLock(releaseCaptureTokenAfterSave);
+                }
+                onRollFrameSaved(updatedCount);
+            });
             return;
         }
-        MediaStoreSaver.saveTagged(getApplicationContext(), processed, style.name(),
-                request.captureTimeMillis, style.getExifCameraModel(), request.focalLengthMm);
+        MediaStoreSaver.saveTagged(getApplicationContext(), processed, styleTag,
+                request.captureTimeMillis, exifModel, request.focalLengthMm);
         final Bitmap thumbnail = createThumbnail(processed);
-        runOnUiThread(() -> onPhotoSaved(thumbnail, style));
+        runOnUiThread(() -> {
+            if (releaseCaptureTokenAfterSave != 0) {
+                releaseCaptureLock(releaseCaptureTokenAfterSave);
+            }
+            onPhotoSaved(thumbnail, style);
+        });
     }
 
     private static Bitmap createThumbnail(Bitmap source) {
@@ -2184,7 +2627,7 @@ public class MainActivity extends AppCompatActivity {
         if (styleBadge != null) {
             styleBadge.animate().cancel();
             styleBadge.setAlpha(0f);
-            styleBadge.setVisibility(View.INVISIBLE);
+            styleBadge.setVisibility(View.GONE);
         }
     }
 
@@ -2217,7 +2660,7 @@ public class MainActivity extends AppCompatActivity {
                     .setDuration(BADGE_FADE_OUT_MS)
                     .withEndAction(() -> {
                         if (token == badgeToken && !isDestroyed()) {
-                            styleBadge.setVisibility(View.INVISIBLE);
+                            styleBadge.setVisibility(View.GONE);
                         }
                     })
                     .start();
@@ -2246,6 +2689,9 @@ public class MainActivity extends AppCompatActivity {
         }
         if (isCapturing) {
             return;
+        }
+        if (halfFrameSession.hasFirstHalf()) {
+            cancelHalfFrame(true);
         }
         chamberManager.shuffle(random);
         revolverView.setChamberStyles(chamberManager.getChambers());
@@ -2441,7 +2887,15 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        activityResumed = false;
         captureGeneration++;
+        halfFrameSession.clear();
+        if (halfFramePreview != null) {
+            halfFramePreview.setImageDrawable(null);
+        }
+        recycleBitmap(halfFrameThumbnail);
+        halfFrameThumbnail = null;
+        mainHandler.removeCallbacks(idleSleepRunnable);
         releaseScreenFlashForBackground();
         hideEvStepper();
         cancelPendingAutoBurst();
@@ -2460,9 +2914,11 @@ public class MainActivity extends AppCompatActivity {
         mainHandler.removeCallbacksAndMessages(null);
         if (shutterFlash != null) {
             shutterFlash.animate().cancel();
+            shutterFlash.setVisibility(View.GONE);
         }
         if (styleBadge != null) {
             styleBadge.animate().cancel();
+            styleBadge.setVisibility(View.GONE);
         }
         cancelZoomAnimation();
         if (zoomStateLiveData != null) {
@@ -2490,8 +2946,12 @@ public class MainActivity extends AppCompatActivity {
             focusReticleView.clear();
         }
         if (previewView != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                previewView.setRenderEffect(null);
+            }
             previewView.setLayerType(View.LAYER_TYPE_NONE, null);
         }
+        previewRenderEffectCache = null;
         if (processingExecutor != null) {
             processingExecutor.shutdownNow();
         }
@@ -2506,6 +2966,21 @@ public class MainActivity extends AppCompatActivity {
             thumbnailBitmap = null;
         }
         super.onDestroy();
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private static final class PreviewRenderEffectCache {
+        private final RenderEffect[] effects = new RenderEffect[FilmStyle.values().length];
+
+        RenderEffect effectFor(FilmStyle style, ColorFilter filter) {
+            int index = style.ordinal();
+            RenderEffect effect = effects[index];
+            if (effect == null) {
+                effect = RenderEffect.createColorFilterEffect(filter);
+                effects[index] = effect;
+            }
+            return effect;
+        }
     }
 
     private static final class JpegFrame {

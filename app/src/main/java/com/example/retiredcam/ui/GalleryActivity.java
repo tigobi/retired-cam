@@ -87,6 +87,7 @@ public class GalleryActivity extends AppCompatActivity {
     private TextView galleryTitle;
     private TextView galleryCount;
     private TextView gallerySelectButton;
+    private TextView galleryLabButton;
     private View gallerySelectionBar;
     private View collageInlineBar;
     private TextView collageThemeDark;
@@ -110,6 +111,8 @@ public class GalleryActivity extends AppCompatActivity {
     private GalleryPagerAdapter pagerAdapter;
     private DragSelectTouchListener dragSelectTouchListener;
     private ActivityResultLauncher<IntentSenderRequest> deleteLauncher;
+    private ActivityResultLauncher<Intent> labPickerLauncher;
+    private ActivityResultLauncher<Intent> labActivityLauncher;
     private Dialog deleteDialog;
     private Uri pendingOpenDetailUri;
     private boolean detailVisible;
@@ -141,6 +144,7 @@ public class GalleryActivity extends AppCompatActivity {
         bindViews();
         applyInsets();
         registerDeleteLauncher();
+        registerLabLaunchers();
 
         collageTheme = CollageTheme.fromStoredName(getSharedPreferences(
                 CollageTheme.PREFS_NAME, MODE_PRIVATE).getString(CollageTheme.PREF_KEY, null));
@@ -216,6 +220,7 @@ public class GalleryActivity extends AppCompatActivity {
         findViewById(R.id.detailOpenButton).setOnClickListener(v -> openCurrentPhotoExternally());
         findViewById(R.id.detailDeleteButton).setOnClickListener(v -> requestDeleteCurrentPhoto());
         gallerySelectButton.setOnClickListener(v -> onSelectButtonClicked());
+        galleryLabButton.setOnClickListener(v -> openLabPicker());
         gallerySelectionShare.setOnClickListener(v -> shareSelectedPhotos());
         gallerySelectionCollage.setOnClickListener(v -> onCollageActionClicked());
         gallerySelectionDelete.setOnClickListener(v -> requestDeleteSelectedPhotos());
@@ -238,6 +243,7 @@ public class GalleryActivity extends AppCompatActivity {
         galleryTitle = findViewById(R.id.galleryTitle);
         galleryCount = findViewById(R.id.galleryCount);
         gallerySelectButton = findViewById(R.id.gallerySelectButton);
+        galleryLabButton = findViewById(R.id.galleryLabButton);
         gallerySelectionBar = findViewById(R.id.gallerySelectionBar);
         collageInlineBar = findViewById(R.id.collageInlineBar);
         collageThemeDark = findViewById(R.id.collageThemeDark);
@@ -293,6 +299,54 @@ public class GalleryActivity extends AppCompatActivity {
         deleteLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartIntentSenderForResult(),
                 result -> onDeleteConsentResult(result.getResultCode()));
+    }
+
+    private void registerLabLaunchers() {
+        labActivityLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartActivityForResult(),
+                result -> {
+                    if (result.getResultCode() == RESULT_OK) {
+                        loadPhotos();
+                    }
+                });
+        labPickerLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartActivityForResult(),
+                result -> {
+                    if (result.getResultCode() != RESULT_OK || result.getData() == null) {
+                        return;
+                    }
+                    Uri uri = result.getData().getData();
+                    if (uri == null) {
+                        return;
+                    }
+                    try {
+                        getContentResolver().takePersistableUriPermission(
+                                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    } catch (RuntimeException ignored) {
+                        // Photo Picker grants are session-scoped; the returned grant is enough.
+                    }
+                    launchLab(uri);
+                });
+    }
+
+    private void openLabPicker() {
+        if (generatingCollage) {
+            return;
+        }
+        hideDevelopedPrompt();
+        try {
+            labPickerLauncher.launch(LabActivity.createPhotoPickerIntent());
+        } catch (ActivityNotFoundException | SecurityException error) {
+            Toast.makeText(this, R.string.lab_load_error, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void launchLab(Uri uri) {
+        try {
+            labActivityLauncher.launch(LabActivity.createIntent(this, uri));
+        } catch (ActivityNotFoundException | SecurityException error) {
+            Toast.makeText(this, R.string.lab_load_error, Toast.LENGTH_SHORT).show();
+        }
     }
 
     @Override
@@ -495,6 +549,8 @@ public class GalleryActivity extends AppCompatActivity {
             gallerySelectButton.setText(R.string.gallery_select);
         }
         gallerySelectionBar.setVisibility(active ? View.VISIBLE : View.GONE);
+        galleryLabButton.setVisibility(active ? View.GONE : View.VISIBLE);
+        galleryLabButton.setAlpha(generatingCollage ? 0.5f : 1f);
 
         boolean canShareOrDelete = count >= 1;
         gallerySelectionShare.setEnabled(canShareOrDelete);
