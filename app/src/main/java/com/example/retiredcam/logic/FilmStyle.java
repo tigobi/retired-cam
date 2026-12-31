@@ -9,11 +9,11 @@ import java.util.Locale;
  */
 public enum FilmStyle {
     EXP_98("EXP98", "EXP '98",
-            DateStampStyle.NONE, 0xFFFFE0EE, false, HighlightBloomStyle.EXPIRED_MAGENTA,
+            DateStampStyle.QUARTZ, 0xFFFFE0EE, false, HighlightBloomStyle.EXPIRED_MAGENTA,
             "RetiredCam EXP '98"),
-    CONTAX_T2("T2", "CONTAX T2",
-            DateStampStyle.QUARTZ, 0xFFFFF0D6, false, HighlightBloomStyle.WARM_PRO_MIST,
-            "RetiredCam Contax T2"),
+    HELIOS_44("H44", "HELIOS 44",
+            DateStampStyle.NONE, 0xFFFFE8C2, false, HighlightBloomStyle.HELIOS_GOLDEN,
+            "RetiredCam Helios 44"),
     POLAROID_SX70("SX70", "SX-70",
             DateStampStyle.NONE, 0xFFFFF5DD, false, HighlightBloomStyle.INSTANT_GLOW,
             "RetiredCam SX-70"),
@@ -113,8 +113,9 @@ public enum FilmStyle {
             case "GR_IIIX":
             case "HARD_BW":
                 return EXP_98;
+            case "CONTAX_T2":
             case "WARM_FILM":
-                return CONTAX_T2;
+                return HELIOS_44;
             case "COLD_NIGHT":
                 return CINE_800T;
             case "LOMO_CROSS":

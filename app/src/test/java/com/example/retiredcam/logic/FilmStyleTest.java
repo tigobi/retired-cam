@@ -22,7 +22,7 @@ public class FilmStyleTest {
     @Test
     public void dialLabelsIdentifyEachStyle() {
         assertEquals("EXP98", FilmStyle.EXP_98.getDialLabel());
-        assertEquals("T2", FilmStyle.CONTAX_T2.getDialLabel());
+        assertEquals("H44", FilmStyle.HELIOS_44.getDialLabel());
         assertEquals("SX70", FilmStyle.POLAROID_SX70.getDialLabel());
         assertEquals("800T", FilmStyle.CINE_800T.getDialLabel());
         assertEquals("'05", FilmStyle.CCD_2005.getDialLabel());
@@ -32,11 +32,11 @@ public class FilmStyleTest {
     @Test
     public void cameraMetadataMatchesUpgradedLineupWithoutFocalSuffixes() {
         assertCamera(FilmStyle.EXP_98, "EXP '98",
-                0xFFFFE0EE, FilmStyle.DateStampStyle.NONE, false,
+                0xFFFFE0EE, FilmStyle.DateStampStyle.QUARTZ, false,
                 HighlightBloomStyle.EXPIRED_MAGENTA, "RetiredCam EXP '98");
-        assertCamera(FilmStyle.CONTAX_T2, "CONTAX T2",
-                0xFFFFF0D6, FilmStyle.DateStampStyle.QUARTZ, false,
-                HighlightBloomStyle.WARM_PRO_MIST, "RetiredCam Contax T2");
+        assertCamera(FilmStyle.HELIOS_44, "HELIOS 44",
+                0xFFFFE8C2, FilmStyle.DateStampStyle.NONE, false,
+                HighlightBloomStyle.HELIOS_GOLDEN, "RetiredCam Helios 44");
         assertCamera(FilmStyle.POLAROID_SX70, "SX-70",
                 0xFFFFF5DD, FilmStyle.DateStampStyle.NONE, false,
                 HighlightBloomStyle.INSTANT_GLOW, "RetiredCam SX-70");
@@ -61,7 +61,7 @@ public class FilmStyleTest {
 
     @Test
     public void highlightBloomProfilesMatchExactSpecs() {
-        assertBloom(HighlightBloomStyle.WARM_PRO_MIST, 0xFFFFE2B8, 196, 0.36f,
+        assertBloom(HighlightBloomStyle.HELIOS_GOLDEN, 0xFFFFCE85, 176, 0.48f,
                 HighlightBloomStyle.Mode.WIDE);
         assertBloom(HighlightBloomStyle.INSTANT_GLOW, 0xFFFFF5DD, 190, 0.30f,
                 HighlightBloomStyle.Mode.WIDE);
@@ -75,7 +75,9 @@ public class FilmStyleTest {
 
     @Test
     public void legacyPersistedNamesMigrateSafelyWithoutThrowing() {
-        assertSame(FilmStyle.CONTAX_T2, FilmStyle.fromStoredName("WARM_FILM"));
+        assertSame(FilmStyle.HELIOS_44, FilmStyle.fromStoredName("CONTAX_T2"));
+        assertSame(FilmStyle.HELIOS_44, FilmStyle.fromStoredName("contax_t2"));
+        assertSame(FilmStyle.HELIOS_44, FilmStyle.fromStoredName("WARM_FILM"));
         assertSame(FilmStyle.CINE_800T, FilmStyle.fromStoredName("COLD_NIGHT"));
         assertSame(FilmStyle.EXP_98, FilmStyle.fromStoredName("HARD_BW"));
         assertSame(FilmStyle.EXP_98, FilmStyle.fromStoredName("GR_IIIX"));

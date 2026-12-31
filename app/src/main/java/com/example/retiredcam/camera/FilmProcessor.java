@@ -11,6 +11,7 @@ import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
+import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.Shader;
 import android.util.Log;
@@ -18,10 +19,12 @@ import android.util.Log;
 import com.example.retiredcam.logic.BitmapUtils;
 import com.example.retiredcam.logic.CameraAspectRatio;
 import com.example.retiredcam.logic.CropMath;
+import com.example.retiredcam.logic.DoubleExposureBlend;
 import com.example.retiredcam.logic.FilmColorGrade;
 import com.example.retiredcam.logic.FilmStyle;
 import com.example.retiredcam.logic.FrameTransformCalculator;
 import com.example.retiredcam.logic.HalfFrameLayout;
+import com.example.retiredcam.logic.HeliosOptics;
 import com.example.retiredcam.logic.HighlightBloomStyle;
 import com.example.retiredcam.logic.LabAspectRatio;
 import com.example.retiredcam.logic.ResolutionPreset;
@@ -42,7 +45,7 @@ public final class FilmProcessor {
     public static final int HALF_FRAME_JPEG_QUALITY = 95;
     private static final String LEGACY_CACHE_TEMP_FILE_NAME = LEGACY_CACHE_FILE_NAME + ".tmp";
     private static final String TAG = "FilmProcessor";
-    private static final float DOUBLE_EXPOSURE_BLEND_ALPHA = 0.82f;
+    static final float DOUBLE_EXPOSURE_GAIN = DoubleExposureBlend.DOUBLE_EXPOSURE_GAIN;
     private static final int GRAIN_TILE_SIZE = 256;
     private static final int BLOOM_PASS1_MAX_DIMENSION = 140;
     private static final int BLOOM_PASS2_MAX_DIMENSION = 56;
@@ -615,20 +618,22 @@ public final class FilmProcessor {
                                boolean stampEnabled) {
         switch (style) {
             case EXP_98:
-                // Bold expired film: magenta-violet base matrix, medium optical vignette, coarse
-                // analog grain and a pink-magenta two-pass highlight glow.
+                // Bold expired 90s film with the transferred quartz LED data back.
                 applyVignette(framed, 0.26f, 0.32f);
                 applyGrain(framed, 0.046f, false);
                 applyHighlightBloom(framed, HighlightBloomStyle.EXPIRED_MAGENTA);
-                return framed;
-            case CONTAX_T2:
-                // Punchy golden Kodak Gold look with crisp deep blacks, fine grain, light vignette.
-                applyVignette(framed, 0.14f, 0.40f);
-                applyGrain(framed, 0.024f, false);
-                applyHighlightBloom(framed, HighlightBloomStyle.WARM_PRO_MIST);
                 if (stampEnabled) {
-                    RetroStampRenderer.draw(framed, FilmStyle.CONTAX_T2, captureTimeMillis);
+                    RetroStampRenderer.draw(framed, FilmStyle.EXP_98, captureTimeMillis);
                 }
+                return framed;
+            case HELIOS_44:
+                // Soviet golden-hour glass: soft peripheral roll-off over grain, warm veiling
+                // flare and honey bloom, with lifted warm shadows and a restrained vignette.
+                applyHeliosEdgeSoftness(framed);
+                applyHighlightBloom(framed, HighlightBloomStyle.HELIOS_GOLDEN);
+                applyHeliosVeilingFlare(framed);
+                applyVignette(framed, 0.24f, 0.34f);
+                applyGrain(framed, 0.028f, false);
                 return framed;
             case POLAROID_SX70:
                 // Soft faded mint-cream instant film, medium grain and soft vignette.
@@ -676,6 +681,73 @@ public final class FilmProcessor {
             }
         }
         image.setPixels(dst, 0, width, 0, 0, width, height);
+    }
+
+    /**
+     * HELIOS 44 peripheral softness: a tiny capped copy is masked to a transparent center and
+     * soft edges, then screened only into the outer optical roll-off. Center detail stays sharp.
+     * Working bitmap is always <= 220px on each side and recycled immediately.
+     */
+    private void applyHeliosEdgeSoftness(Bitmap output) {
+        int width = output.getWidth();
+        int height = output.getHeight();
+        int[] workSize = HeliosOptics.softnessWorkingSize(width, height);
+        int workWidth = workSize[0];
+        int workHeight = workSize[1];
+        Bitmap soft = Bitmap.createScaledBitmap(output, workWidth, workHeight, true);
+        if (soft == null) {
+            return;
+        }
+        try {
+            if (!soft.isMutable()) {
+                Bitmap mutable = soft.copy(Bitmap.Config.ARGB_8888, true);
+                if (mutable == null) {
+                    return;
+                }
+                recycleBitmap(soft);
+                soft = mutable;
+            }
+            float centerX = workWidth * 0.5f;
+            float centerY = workHeight * 0.5f;
+            float radius = (float) Math.hypot(centerX, centerY);
+            RadialGradient mask = new RadialGradient(
+                    centerX, centerY, radius,
+                    new int[]{0x00000000, 0x00000000, 0x55FFFFFF, 0x99FFFFFF},
+                    new float[]{0f, 0.42f, 0.75f, 1f},
+                    Shader.TileMode.CLAMP);
+            Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            maskPaint.setShader(mask);
+            maskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+            new Canvas(soft).drawRect(0f, 0f, workWidth, workHeight, maskPaint);
+
+            Paint composite = new Paint(Paint.ANTI_ALIAS_FLAG
+                    | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
+            new Canvas(output).drawBitmap(
+                    soft, null, new Rect(0, 0, width, height), composite);
+        } finally {
+            recycleBitmap(soft);
+        }
+    }
+
+    /**
+     * Subtle deterministic golden veiling flare from one of four corners using SCREEN blending.
+     */
+    private void applyHeliosVeilingFlare(Bitmap output) {
+        int width = output.getWidth();
+        int height = output.getHeight();
+        int corner = random.nextInt(4);
+        float edgeX = (corner & 1) == 0 ? 0f : width;
+        float edgeY = (corner & 2) == 0 ? 0f : height;
+        float radius = Math.max(width, height) * 0.75f;
+        RadialGradient gradient = new RadialGradient(
+                edgeX, edgeY, radius,
+                new int[]{0x34FFB866, 0x16FF9A3C, 0x00FF9A3C},
+                new float[]{0f, 0.55f, 1f},
+                Shader.TileMode.CLAMP);
+        Paint flarePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        flarePaint.setShader(gradient);
+        flarePaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SCREEN));
+        new Canvas(output).drawRect(0f, 0f, width, height, flarePaint);
     }
 
     /**
@@ -839,24 +911,36 @@ public final class FilmProcessor {
     private Bitmap renderDoubleExposure(Bitmap firstRaw, Bitmap secondRaw) {
         int width = firstRaw.getWidth();
         int height = firstRaw.getHeight();
-        Bitmap output = firstRaw.copy(Bitmap.Config.ARGB_8888, true);
-        if (output == null) {
-            throw new IllegalStateException("Unable to allocate double-exposure output");
-        }
+        Bitmap output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         try {
             Canvas canvas = new Canvas(output);
-            Paint screen = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
-            screen.setAlpha(Math.round(DOUBLE_EXPOSURE_BLEND_ALPHA * 255f));
-            screen.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SCREEN));
-            // The pair is framed as one composition: clean registered SCREEN blend.
-            canvas.drawBitmap(secondRaw, 0f, 0f, screen);
+            float gain = DOUBLE_EXPOSURE_GAIN;
+            ColorMatrix gainMatrix = new ColorMatrix(new float[]{
+                    gain, 0f, 0f, 0f, 0f,
+                    0f, gain, 0f, 0f, 0f,
+                    0f, 0f, gain, 0f, 0f,
+                    0f, 0f, 0f, 1f, 0f
+            });
+            ColorMatrixColorFilter underexpose = new ColorMatrixColorFilter(gainMatrix);
+            Paint firstPaint = new Paint(
+                    Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
+            firstPaint.setColorFilter(underexpose);
+            canvas.drawBitmap(firstRaw, 0f, 0f, firstPaint);
+
+            Paint secondPaint = new Paint(firstPaint);
+            secondPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SCREEN));
+            // Both registered exposures are underexposed by 0.68 before SCREEN so static
+            // highlights retain color headroom instead of clipping to flat white.
+            canvas.drawBitmap(secondRaw, 0f, 0f, secondPaint);
 
             applyHolgaGradeInPlace(output);
             applyGrain(output, 0.050f, false);
             drawHolgaEdgeLeak(canvas, width, height);
             return output;
         } catch (RuntimeException error) {
-            output.recycle();
+            if (!output.isRecycled()) {
+                output.recycle();
+            }
             throw error;
         }
     }

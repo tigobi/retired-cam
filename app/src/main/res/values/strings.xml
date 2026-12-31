@@ -31,7 +31,7 @@
     <string name="flash_unavailable">Flash unavailable on this lens.</string>
     <string name="screen_flash">Screen flash</string>
 
-    <string name="hud_resolution">480P</string>
+    <string name="hud_resolution">720P</string>
     <string name="hud_aspect_initial">4:3</string>
     <string name="cd_hud_aspect">Switch aspect ratio</string>
     <string name="hud_mode_instant">INSTANT</string>
@@ -84,7 +84,7 @@
     <string name="developed_prompt_make">CREATE COLLAGE</string>
 
     <string name="camera_exp_98">EXP \'98</string>
-    <string name="camera_contax_t2">CONTAX T2</string>
+    <string name="camera_helios_44">HELIOS 44</string>
     <string name="camera_sx70">SX-70</string>
     <string name="camera_cine_800t">CINE 800T</string>
     <string name="camera_ccd_2005">CCD 2005</string>

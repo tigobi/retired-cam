@@ -18,8 +18,8 @@ public final class CartridgeAppearance {
         switch (style) {
             case EXP_98:
                 return 0xFFB87492;
-            case CONTAX_T2:
-                return 0xFFC6A258;
+            case HELIOS_44:
+                return 0xFFC47B48;
             case POLAROID_SX70:
                 return 0xFF7BA89A;
             case CINE_800T:
@@ -39,8 +39,8 @@ public final class CartridgeAppearance {
         switch (style) {
             case EXP_98:
                 return 0xFF4A333E;
-            case CONTAX_T2:
-                return 0xFF4F442C;
+            case HELIOS_44:
+                return 0xFF4E3422;
             case POLAROID_SX70:
                 return 0xFF344742;
             case CINE_800T:

@@ -29,6 +29,15 @@ public class CartridgeAppearanceTest {
     }
 
     @Test
+    public void heliosUsesAgedCopperWithNeutralSingleRim() {
+        assertEquals(0xFFC47B48, CartridgeAppearance.liveRimColor(FilmStyle.HELIOS_44));
+        assertEquals(0xFF4E3422, CartridgeAppearance.spentRimColor(FilmStyle.HELIOS_44));
+        assertFalse(CartridgeAppearance.hasDoubleRing(FilmStyle.HELIOS_44));
+        assertEquals(0, CartridgeAppearance.primerAccentColor(FilmStyle.HELIOS_44));
+        assertEquals(0, CartridgeAppearance.spentPrimerAccentColor(FilmStyle.HELIOS_44));
+    }
+
+    @Test
     public void onlyHolgaHasDoubleConcentricRing() {
         for (FilmStyle style : FilmStyle.values()) {
             assertEquals(style == FilmStyle.HOLGA_2X, CartridgeAppearance.hasDoubleRing(style));

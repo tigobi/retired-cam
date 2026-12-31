@@ -44,6 +44,16 @@ public class RetroStampRendererTest {
     }
 
     @Test
+    public void quartzStampBelongsToExp98AndHeliosHasNone() {
+        assertEquals(FilmStyle.DateStampStyle.QUARTZ, FilmStyle.EXP_98.getDateStampStyle());
+        assertEquals(FilmStyle.DateStampStyle.DIGITAL, FilmStyle.CCD_2005.getDateStampStyle());
+        assertEquals(FilmStyle.DateStampStyle.NONE, FilmStyle.HELIOS_44.getDateStampStyle());
+        assertEquals(FilmStyle.DateStampStyle.NONE, FilmStyle.POLAROID_SX70.getDateStampStyle());
+        assertEquals(FilmStyle.DateStampStyle.NONE, FilmStyle.CINE_800T.getDateStampStyle());
+        assertEquals(FilmStyle.DateStampStyle.NONE, FilmStyle.HOLGA_2X.getDateStampStyle());
+    }
+
+    @Test
     public void measuredStampBoxAlwaysFitsInsideHorizontalMargins() {
         long timestamp = new GregorianCalendar(2026, Calendar.DECEMBER, 30, 15, 42, 0)
                 .getTimeInMillis();
